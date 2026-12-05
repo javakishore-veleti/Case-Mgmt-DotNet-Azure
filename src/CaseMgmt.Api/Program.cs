@@ -1,10 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CaseMgmt.Api.Data;
+using CaseMgmt.Api.Logging;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.AzureAppServices;
 
 var builder = WebApplication.CreateBuilder(args);
+
+if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME")))
+{
+    builder.Logging.AddAzureWebAppDiagnostics();
+}
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -81,20 +88,41 @@ if (allowedOrigins.Length > 0)
 }
 
 var app = builder.Build();
+var startupLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("CaseMgmt.Api.Startup");
+startupLogger.LogInformation(
+    "CaseMgmt.Api starting. Environment: {Environment}. Database provider: {DatabaseProvider}. CORS origins: {OriginCount}",
+    app.Environment.EnvironmentName,
+    databaseProvider,
+    allowedOrigins.Length);
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<CaseDbContext>();
+    startupLogger.LogInformation("Preparing the case database.");
     await db.Database.EnsureCreatedAsync();
     if (app.Environment.IsDevelopment())
     {
+        startupLogger.LogInformation("Seeding sample cases for Development.");
         await CaseDbSeeder.SeedAsync(db);
     }
+
+    startupLogger.LogInformation("Case database is ready.");
 }
 
-app.UseForwardedHeaders();
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    var urls = app.Urls.Count == 0 ? "assigned by the host" : string.Join(", ", app.Urls);
+    startupLogger.LogInformation("CaseMgmt.Api started. Listening on {Urls}", urls);
+});
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    startupLogger.LogInformation("CaseMgmt.Api is stopping.");
+});
 
-if (app.Environment.IsDevelopment())
+app.UseForwardedHeaders();
+app.UseMiddleware<RequestLoggingMiddleware>();
+
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Beta"))
 {
     app.MapOpenApi();
 }
