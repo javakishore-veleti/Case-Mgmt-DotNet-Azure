@@ -58,7 +58,7 @@ Sample cases are seeded only in Development.
 
 ## Azure App Services
 
-Create one Linux container App Service for the API and one for the Blazor app in each environment. Both images listen on port 8080. GitHub Actions builds them from `src/CaseMgmt.Api/Dockerfile` and `src/CaseMgmt.Web/Dockerfile`, pushes them to Azure Container Registry, and deploys the images you name.
+Create one Linux container App Service for the API and one for the Blazor app in each environment. Both images listen on port 8080. GitHub Actions builds them from `CICD/Images/Api/Dockerfile` and `CICD/Images/Web/Dockerfile`, pushes them to Azure Container Registry, and deploys the images you name.
 
 Each workflow asks you to select `Development`, `Beta`, or `Production`. The run uses the GitHub Environment of that name, so the registry and the App Service names can differ per environment. Create those three GitHub Environments and give each one:
 

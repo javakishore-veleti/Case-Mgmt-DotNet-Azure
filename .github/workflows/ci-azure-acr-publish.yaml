@@ -97,7 +97,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: src/CaseMgmt.Api/Dockerfile
+          file: CICD/Images/Api/Dockerfile
           push: true
           tags: |
             ${{ env.API_SHA_IMAGE }}
@@ -107,7 +107,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: src/CaseMgmt.Web/Dockerfile
+          file: CICD/Images/Web/Dockerfile
           push: true
           tags: |
             ${{ env.WEB_SHA_IMAGE }}
