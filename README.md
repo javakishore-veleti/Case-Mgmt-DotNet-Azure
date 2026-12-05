@@ -16,17 +16,31 @@ Local development uses SQLite. Beta and production use Azure SQL through the `Ca
 
 ## Run locally
 
-Use the .NET 10 SDK. The launch profiles set `ASPNETCORE_ENVIRONMENT` to `Development`.
+Use the .NET 10 SDK and Node.js. From the repository root, these commands start both the API and the Blazor app, stop them, and show whether they are running:
 
 ```bash
-dotnet run --project src/CaseMgmt.Api --launch-profile http
-dotnet run --project src/CaseMgmt.Web --launch-profile http
+npm run local:apps:all:start
+npm run local:apps:all:status
+npm run local:apps:all:stop
+```
+
+`start` waits until both health checks succeed. The apps run in the background, and their logs are written to files:
+
+```bash
+tail -f .local/apps/api.log .local/apps/web.log
 ```
 
 - API: http://localhost:5080
 - UI: http://localhost:5081
 - Health: http://localhost:5080/health and http://localhost:5081/health
 - OpenAPI document (Development and Beta): http://localhost:5080/openapi/v1.json
+
+The launch profiles set `ASPNETCORE_ENVIRONMENT` to `Development`. To run one project in the foreground instead, use:
+
+```bash
+dotnet run --project src/CaseMgmt.Api --launch-profile http
+dotnet run --project src/CaseMgmt.Web --launch-profile http
+```
 
 The API creates `src/CaseMgmt.Api/App_Data/casemgmt.db` on first launch and loads a few sample cases. Delete that file to start over.
 
@@ -73,4 +87,4 @@ On the web app, set:
 
 The API writes a start line and a completion line for every HTTP request, including the status code and duration. The Blazor app does the same for every call it makes to the API. Both apps log the environment as they start, and again when the host is listening. Connection strings are not written to the log.
 
-Locally those lines go to the console. In Azure App Service they also go to the platform diagnostic log, because that host sets `WEBSITE_SITE_NAME`. In the portal, open the app, then **Monitoring** > **App Service logs**, turn **Application Logging (Filesystem)** on, and set the level to **Information**. **Log stream** then shows startup and each API call. The same files are under `/home/LogFiles`.
+When you use `npm run local:apps:all:start`, those lines are in `.local/apps/api.log` and `.local/apps/web.log`. A foreground `dotnet run` prints them in that terminal. In Azure App Service they also go to the platform diagnostic log, because that host sets `WEBSITE_SITE_NAME`. In the portal, open the app, then **Monitoring** > **App Service logs**, turn **Application Logging (Filesystem)** on, and set the level to **Information**. **Log stream** then shows startup and each API call. The same files are under `/home/LogFiles`.
