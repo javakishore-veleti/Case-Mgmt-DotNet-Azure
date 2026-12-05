@@ -91,7 +91,7 @@ Both apps write logs with the standard ASP.NET Core console logger. `appsettings
 - `Microsoft.AspNetCore` stays at `Warning`, and `Microsoft.Hosting.Lifetime` stays at `Information`, so the "listening on" line is kept and the rest of the framework stays quiet.
 - `Logging:Console` uses the simple formatter, one event per line, with a UTC timestamp.
 
-The API records every HTTP request in `RequestLoggingMiddleware`: method and path when the call starts, then status code and duration when it finishes. The Blazor app does the same for each outbound call in `ApiRequestLoggingHandler`. `Program.cs` in each app logs the environment at startup and the address when the host is listening. Connection strings are not written to the log.
+The API records every HTTP request in `RequestLoggingMiddleware`: method and path when the call starts, then status code and duration when it finishes. `CasesController` also logs each list, load, create, update, and note with `ILogger<CasesController>`. Those lines use the same pipeline, so they appear in the console, `.local/apps/api.log`, and Azure App Service logs. The Blazor app does the same for each outbound call in `ApiRequestLoggingHandler`. `Program.cs` in each app logs the environment at startup and the address when the host is listening. Connection strings, titles, descriptions, and note text are not written to the log.
 
 Those messages go to stdout. Where you read them depends on how you started the app:
 

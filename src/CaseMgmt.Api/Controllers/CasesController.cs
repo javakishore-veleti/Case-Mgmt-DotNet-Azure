@@ -7,7 +7,7 @@ namespace CaseMgmt.Api.Controllers;
 
 [ApiController]
 [Route("api/cases")]
-public sealed class CasesController(CaseDbContext db) : ControllerBase
+public sealed class CasesController(CaseDbContext db, ILogger<CasesController> logger) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<CaseSummaryDto>>> List(
@@ -52,6 +52,11 @@ public sealed class CasesController(CaseDbContext db) : ControllerBase
                 AsUtc(row.UpdatedAt)))
             .ToList();
 
+        logger.LogInformation(
+            "Listed {Count} cases status={Status} priority={Priority}",
+            cases.Count,
+            status,
+            priority);
         return Ok(cases);
     }
 
@@ -63,7 +68,14 @@ public sealed class CasesController(CaseDbContext db) : ControllerBase
             .Include(record => record.Notes)
             .FirstOrDefaultAsync(record => record.Id == id, cancellationToken);
 
-        return caseRecord is null ? NotFound() : Ok(ToDetail(caseRecord));
+        if (caseRecord is null)
+        {
+            logger.LogInformation("Case {CaseId} was not found", id);
+            return NotFound();
+        }
+
+        logger.LogInformation("Loaded case {CaseNumber} {CaseId}", caseRecord.CaseNumber, caseRecord.Id);
+        return Ok(ToDetail(caseRecord));
     }
 
     [HttpPost]
@@ -89,6 +101,11 @@ public sealed class CasesController(CaseDbContext db) : ControllerBase
         db.Cases.Add(caseRecord);
         await db.SaveChangesAsync(cancellationToken);
 
+        logger.LogInformation(
+            "Created case {CaseNumber} {CaseId} priority={Priority}",
+            caseRecord.CaseNumber,
+            caseRecord.Id,
+            caseRecord.Priority);
         return CreatedAtAction(nameof(Get), new { id = caseRecord.Id }, ToDetail(caseRecord));
     }
 
@@ -104,6 +121,7 @@ public sealed class CasesController(CaseDbContext db) : ControllerBase
 
         if (caseRecord is null)
         {
+            logger.LogInformation("Case {CaseId} was not found for update", id);
             return NotFound();
         }
 
@@ -115,6 +133,12 @@ public sealed class CasesController(CaseDbContext db) : ControllerBase
         caseRecord.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
 
+        logger.LogInformation(
+            "Updated case {CaseNumber} {CaseId} status={Status} priority={Priority}",
+            caseRecord.CaseNumber,
+            caseRecord.Id,
+            caseRecord.Status,
+            caseRecord.Priority);
         return Ok(ToDetail(caseRecord));
     }
 
@@ -127,6 +151,7 @@ public sealed class CasesController(CaseDbContext db) : ControllerBase
         var caseRecord = await db.Cases.FirstOrDefaultAsync(record => record.Id == id, cancellationToken);
         if (caseRecord is null)
         {
+            logger.LogInformation("Case {CaseId} was not found for a note", id);
             return NotFound();
         }
 
@@ -143,6 +168,11 @@ public sealed class CasesController(CaseDbContext db) : ControllerBase
         caseRecord.UpdatedAt = note.CreatedAt;
         await db.SaveChangesAsync(cancellationToken);
 
+        logger.LogInformation(
+            "Added note {NoteId} to case {CaseNumber} {CaseId}",
+            note.Id,
+            caseRecord.CaseNumber,
+            caseRecord.Id);
         return CreatedAtAction(
             nameof(Get),
             new { id = caseRecord.Id },
