@@ -83,12 +83,14 @@ jobs:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
         run: |
           environment_tag="$(printf '%s' "$ENVIRONMENT_NAME" | tr '[:upper:]' '[:lower:]')"
+          build_tag="${environment_tag}-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
           {
             echo "ENVIRONMENT_TAG=$environment_tag"
-            echo "API_SHA_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-api:${GITHUB_SHA}"
+            echo "BUILD_TAG=$build_tag"
             echo "API_ENV_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-api:${environment_tag}"
-            echo "WEB_SHA_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-web:${GITHUB_SHA}"
+            echo "API_BUILD_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-api:${build_tag}"
             echo "WEB_ENV_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-web:${environment_tag}"
+            echo "WEB_BUILD_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-web:${build_tag}"
           } >> "$GITHUB_ENV"
 
       - name: Build and push the API image
@@ -98,8 +100,8 @@ jobs:
           file: CICD/Images/Api/Dockerfile
           push: true
           tags: |
-            ${{ env.API_SHA_IMAGE }}
             ${{ env.API_ENV_IMAGE }}
+            ${{ env.API_BUILD_IMAGE }}
 
       - name: Build and push the Blazor image
         uses: docker/build-push-action@v6
@@ -108,16 +110,16 @@ jobs:
           file: CICD/Images/Web/Dockerfile
           push: true
           tags: |
-            ${{ env.WEB_SHA_IMAGE }}
             ${{ env.WEB_ENV_IMAGE }}
+            ${{ env.WEB_BUILD_IMAGE }}
 
       - name: Write the image names
         run: |
           {
             echo "### ACR images for ${{ inputs.environment }}"
             echo ""
-            echo "- API \`${{ env.API_SHA_IMAGE }}\`"
-            echo "- API \`${{ env.API_ENV_IMAGE }}\`"
-            echo "- Web \`${{ env.WEB_SHA_IMAGE }}\`"
-            echo "- Web \`${{ env.WEB_ENV_IMAGE }}\`"
+            echo "- API latest \`${{ env.API_ENV_IMAGE }}\`"
+            echo "- API this build \`${{ env.API_BUILD_IMAGE }}\`"
+            echo "- Web latest \`${{ env.WEB_ENV_IMAGE }}\`"
+            echo "- Web this build \`${{ env.WEB_BUILD_IMAGE }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

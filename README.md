@@ -105,7 +105,7 @@ gh variable set ACR_LOGIN_SERVER --body casemgmtkishore.azurecr.io
 
 The `<application-id>`, tenant id, and subscription id are the secret values. Pass them to `gh secret set` from the shell, and do not commit them.
 
-To build the images, open **Actions**, choose **Azure-001-Setup-DockerImages-ACR-PUSH**, click **Run workflow**, and select `Development`, `Beta`, or `Production`. The run summary lists the pushed image names. The other Azure workflows are also manual. Destroy workflows ask you to type `destroy` before they delete anything. The environment dropdown on a destroy workflow selects the GitHub sign-in. Deleting images or the registry removes the shared registry content, not only that environment's tag.
+To build the images, open **Actions**, choose **Azure-001-Setup-DockerImages-ACR-PUSH**, click **Run workflow**, and select `Development`, `Beta`, or `Production`. The run summary lists the pushed image names. Each image gets two tags: `development` for the latest Development build, and `development-20261205-e755d01` for that exact build (environment, UTC date, and the first 7 characters of the commit). Beta and Production use `beta` and `production` the same way. The other Azure workflows are also manual. Destroy workflows ask you to type `destroy` before they delete anything. The environment dropdown on a destroy workflow selects the GitHub sign-in. Deleting images or the registry removes the shared registry content, not only that environment's tag.
 
 | Workflow | When it runs | What it does |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ To build the images, open **Actions**, choose **Azure-001-Setup-DockerImages-ACR
 | `Azure-002-Check-AppServices-Status-PerEnv` | Manual, with an environment dropdown | Shows whether the API and Blazor App Services for that environment exist and their state. |
 | `Azure-002-AppServices-Destroy` | Manual, with an environment dropdown | Deletes the API and Blazor App Services named by that environment. |
 | `Azure-003-Destroy-ACR` | Manual, with an environment dropdown | Deletes the container registry. |
-| `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual, with an environment dropdown | Deploys the two ACR images you paste in, for example `casemgmtkishore.azurecr.io/casemgmt-api:beta`. |
+| `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual, with an environment dropdown | Deploys the two ACR images you paste in, for example `casemgmtkishore.azurecr.io/casemgmt-api:beta-20261205-e755d01`. |
 
 The publish run lists the image names in its summary. Paste one API image and one Web image into the deploy run. The deploy workflow sets `ASPNETCORE_ENVIRONMENT` to the environment you selected and `WEBSITES_PORT` to `8080`. It does not change the connection string or the API address. Set those on the App Service. On the API app, set:
 
