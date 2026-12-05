@@ -1,0 +1,16 @@
+@using CaseMgmt.Contracts
+<span class="badge @Css">@CaseLabels.Priority(Priority)</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public CasePriority Priority { get; set; }
+
+    private string Css => Priority switch
+    {
+        CasePriority.Low => "text-bg-light",
+        CasePriority.Medium => "text-bg-info",
+        CasePriority.High => "text-bg-warning",
+        CasePriority.Critical => "text-bg-danger",
+        _ => "text-bg-light"
+    };
+}

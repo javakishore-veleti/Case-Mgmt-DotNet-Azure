@@ -1,0 +1,80 @@
+@page "/cases/new"
+@inject CaseApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>New case</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>New case</h1>
+        <p class="text-muted mb-0">A new case starts in the New status.</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="cases">Back to cases</a>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+
+<EditForm Model="model" OnValidSubmit="CreateAsync" class="case-form">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label class="form-label" for="title">Title</label>
+        <InputText id="title" class="form-control" @bind-Value="model.Title" />
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label" for="description">Description</label>
+        <InputTextArea id="description" class="form-control" rows="5" @bind-Value="model.Description" />
+    </div>
+
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <label class="form-label" for="priority">Priority</label>
+            <InputSelect id="priority" class="form-select" @bind-Value="model.Priority">
+                @foreach (var priority in Enum.GetValues<CasePriority>())
+                {
+                    <option value="@priority">@CaseLabels.Priority(priority)</option>
+                }
+            </InputSelect>
+        </div>
+        <div class="col-md-6 mb-3">
+            <label class="form-label" for="assignee">Assignee</label>
+            <InputText id="assignee" class="form-control" @bind-Value="model.Assignee" placeholder="Optional" />
+        </div>
+    </div>
+
+    <button class="btn btn-primary" type="submit" disabled="@saving">@(saving ? "Saving..." : "Create case")</button>
+</EditForm>
+
+@code {
+    private readonly CreateCaseRequest model = new();
+    private string? error;
+    private bool saving;
+
+    private async Task CreateAsync()
+    {
+        saving = true;
+        error = null;
+        try
+        {
+            var created = await Api.CreateCaseAsync(model);
+            Navigation.NavigateTo($"cases/{created.Id}");
+        }
+        catch (HttpRequestException)
+        {
+            error = "Cannot reach the case API. Start CaseMgmt.Api and try again.";
+        }
+        catch (CaseApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

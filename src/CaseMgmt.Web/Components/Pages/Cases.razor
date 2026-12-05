@@ -1,0 +1,115 @@
+@page "/cases"
+@inject CaseApiClient Api
+
+<PageTitle>Cases</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Cases</h1>
+        <p class="text-muted mb-0">Newest activity appears first.</p>
+    </div>
+    <a class="btn btn-primary" href="cases/new">New case</a>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-md-4">
+        <label class="form-label" for="status-filter">Status</label>
+        <select id="status-filter" class="form-select" @bind="statusFilter" @bind:after="LoadAsync">
+            <option value="">All statuses</option>
+            @foreach (var status in Enum.GetValues<CaseStatus>())
+            {
+                <option value="@status">@CaseLabels.Status(status)</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-4">
+        <label class="form-label" for="priority-filter">Priority</label>
+        <select id="priority-filter" class="form-select" @bind="priorityFilter" @bind:after="LoadAsync">
+            <option value="">All priorities</option>
+            @foreach (var priority in Enum.GetValues<CasePriority>())
+            {
+                <option value="@priority">@CaseLabels.Priority(priority)</option>
+            }
+        </select>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+else if (cases is null)
+{
+    <p>Loading cases...</p>
+}
+else if (cases.Count == 0)
+{
+    <div class="empty-state">No cases match these filters.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover case-table">
+            <thead>
+                <tr>
+                    <th>Case</th>
+                    <th>Title</th>
+                    <th>Status</th>
+                    <th>Priority</th>
+                    <th>Assignee</th>
+                    <th>Updated</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var caseItem in cases)
+                {
+                    <tr>
+                        <td><a href="@($"cases/{caseItem.Id}")">@caseItem.CaseNumber</a></td>
+                        <td>@caseItem.Title</td>
+                        <td><StatusBadge Status="caseItem.Status" /></td>
+                        <td><PriorityBadge Priority="caseItem.Priority" /></td>
+                        <td>@CaseLabels.Person(caseItem.Assignee)</td>
+                        <td>@CaseLabels.When(caseItem.UpdatedAt)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<CaseSummaryDto>? cases;
+    private string? error;
+    private string statusFilter = "";
+    private string priorityFilter = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            cases = await Api.GetCasesAsync(ParseStatus(statusFilter), ParsePriority(priorityFilter));
+        }
+        catch (HttpRequestException)
+        {
+            cases = [];
+            error = "Cannot reach the case API. Start CaseMgmt.Api, then refresh this page.";
+        }
+        catch (CaseApiException ex)
+        {
+            cases = [];
+            error = ex.Message;
+        }
+    }
+
+    private static CaseStatus? ParseStatus(string value)
+        => Enum.TryParse<CaseStatus>(value, out var status) ? status : null;
+
+    private static CasePriority? ParsePriority(string value)
+        => Enum.TryParse<CasePriority>(value, out var priority) ? priority : null;
+}

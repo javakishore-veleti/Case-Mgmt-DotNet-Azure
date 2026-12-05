@@ -1,0 +1,212 @@
+@page "/cases/{CaseId:guid}"
+@inject CaseApiClient Api
+
+<PageTitle>@(detail?.CaseNumber ?? "Case")</PageTitle>
+
+<a class="back-link" href="cases">Back to cases</a>
+
+@if (!string.IsNullOrWhiteSpace(error) && detail is null)
+{
+    <div class="alert alert-warning mt-3" role="alert">@error</div>
+}
+else if (detail is null || edit is null)
+{
+    <p class="mt-3">Loading case...</p>
+}
+else
+{
+    <div class="page-header mt-3">
+        <div>
+            <h1>@detail.CaseNumber</h1>
+            <p class="text-muted mb-0">Opened @CaseLabels.When(detail.CreatedAt) · Updated @CaseLabels.When(detail.UpdatedAt)</p>
+        </div>
+        <div class="d-flex gap-2">
+            <StatusBadge Status="detail.Status" />
+            <PriorityBadge Priority="detail.Priority" />
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(message))
+    {
+        <div class="alert alert-success" role="status">@message</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <EditForm Model="edit" OnValidSubmit="SaveAsync" class="case-form">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="mb-3">
+                    <label class="form-label" for="title">Title</label>
+                    <InputText id="title" class="form-control" @bind-Value="edit.Title" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="description">Description</label>
+                    <InputTextArea id="description" class="form-control" rows="6" @bind-Value="edit.Description" />
+                </div>
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="status">Status</label>
+                        <InputSelect id="status" class="form-select" @bind-Value="edit.Status">
+                            @foreach (var status in Enum.GetValues<CaseStatus>())
+                            {
+                                <option value="@status">@CaseLabels.Status(status)</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="priority">Priority</label>
+                        <InputSelect id="priority" class="form-select" @bind-Value="edit.Priority">
+                            @foreach (var priority in Enum.GetValues<CasePriority>())
+                            {
+                                <option value="@priority">@CaseLabels.Priority(priority)</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="assignee">Assignee</label>
+                        <InputText id="assignee" class="form-control" @bind-Value="edit.Assignee" />
+                    </div>
+                </div>
+                <button class="btn btn-primary" type="submit" disabled="@saving">@(saving ? "Saving..." : "Save case")</button>
+            </EditForm>
+        </div>
+        <div class="col-lg-5">
+            <h2>Notes</h2>
+            <EditForm Model="note" OnValidSubmit="AddNoteAsync" class="case-form mb-3">
+                <DataAnnotationsValidator />
+                <div class="mb-2">
+                    <label class="form-label" for="author">Author</label>
+                    <InputText id="author" class="form-control" @bind-Value="note.Author" />
+                </div>
+                <div class="mb-2">
+                    <label class="form-label" for="note-body">Note</label>
+                    <InputTextArea id="note-body" class="form-control" rows="3" @bind-Value="note.Body" />
+                </div>
+                <button class="btn btn-outline-primary" type="submit" disabled="@savingNote">@(savingNote ? "Adding..." : "Add note")</button>
+            </EditForm>
+
+            @if (detail.Notes.Count == 0)
+            {
+                <div class="empty-state">No notes yet.</div>
+            }
+            else
+            {
+                <div class="notes">
+                    @foreach (var item in detail.Notes)
+                    {
+                        <article class="note">
+                            <div class="meta">@item.Author · @CaseLabels.When(item.CreatedAt)</div>
+                            <div>@item.Body</div>
+                        </article>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public Guid CaseId { get; set; }
+
+    private CaseDetailDto? detail;
+    private UpdateCaseRequest? edit;
+    private readonly AddCaseNoteRequest note = new();
+    private string? error;
+    private string? message;
+    private bool saving;
+    private bool savingNote;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            detail = await Api.GetCaseAsync(CaseId);
+            edit = new UpdateCaseRequest
+            {
+                Title = detail.Title,
+                Description = detail.Description,
+                Status = detail.Status,
+                Priority = detail.Priority,
+                Assignee = detail.Assignee
+            };
+        }
+        catch (HttpRequestException)
+        {
+            detail = null;
+            error = "Cannot reach the case API. Start CaseMgmt.Api, then refresh this page.";
+        }
+        catch (CaseApiException ex)
+        {
+            detail = null;
+            error = ex.Message;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (edit is null)
+        {
+            return;
+        }
+
+        saving = true;
+        error = null;
+        message = null;
+        try
+        {
+            detail = await Api.UpdateCaseAsync(CaseId, edit);
+            message = "Case saved.";
+        }
+        catch (HttpRequestException)
+        {
+            error = "Cannot reach the case API. Start CaseMgmt.Api and try again.";
+        }
+        catch (CaseApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task AddNoteAsync()
+    {
+        savingNote = true;
+        error = null;
+        message = null;
+        try
+        {
+            await Api.AddNoteAsync(CaseId, note);
+            note.Body = "";
+            await LoadAsync();
+            message = "Note added.";
+        }
+        catch (HttpRequestException)
+        {
+            error = "Cannot reach the case API. Start CaseMgmt.Api and try again.";
+        }
+        catch (CaseApiException ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            savingNote = false;
+        }
+    }
+}

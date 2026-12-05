@@ -1,0 +1,56 @@
+﻿@page "/"
+@inject CaseApiClient Api
+
+<PageTitle>Case Management</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Case Management</h1>
+        <p class="text-muted mb-0">Track work from the queue, assign an owner, and keep the notes with the case.</p>
+    </div>
+    <a class="btn btn-primary" href="cases/new">New case</a>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-warning" role="alert">@error</div>
+}
+else if (summaries is null)
+{
+    <p>Loading cases...</p>
+}
+else
+{
+    <div class="stat-grid">
+        @foreach (var status in Enum.GetValues<CaseStatus>())
+        {
+            <div class="stat-card">
+                <div class="label">@CaseLabels.Status(status)</div>
+                <div class="value">@summaries.Count(caseItem => caseItem.Status == status)</div>
+            </div>
+        }
+    </div>
+
+    <p><a href="cases">Open the case queue</a></p>
+}
+
+@code {
+    private IReadOnlyList<CaseSummaryDto>? summaries;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            summaries = await Api.GetCasesAsync(null, null);
+        }
+        catch (HttpRequestException)
+        {
+            error = "Cannot reach the case API. Start CaseMgmt.Api, then refresh this page.";
+        }
+        catch (CaseApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

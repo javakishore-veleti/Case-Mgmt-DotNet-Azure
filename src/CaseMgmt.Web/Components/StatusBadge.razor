@@ -1,0 +1,17 @@
+@using CaseMgmt.Contracts
+<span class="badge @Css">@CaseLabels.Status(Status)</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public CaseStatus Status { get; set; }
+
+    private string Css => Status switch
+    {
+        CaseStatus.New => "text-bg-secondary",
+        CaseStatus.InProgress => "text-bg-primary",
+        CaseStatus.Pending => "text-bg-warning",
+        CaseStatus.Resolved => "text-bg-success",
+        CaseStatus.Closed => "text-bg-dark",
+        _ => "text-bg-secondary"
+    };
+}
