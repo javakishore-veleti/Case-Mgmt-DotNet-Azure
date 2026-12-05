@@ -68,18 +68,48 @@ The solution build does not choose an environment. It runs on pushes to `main`, 
 | Secret | `AZURE_TENANT_ID` | ACR publish and App Service deploy |
 | Secret | `AZURE_SUBSCRIPTION_ID` | ACR publish and App Service deploy |
 | Variable | `ACR_NAME` | ACR publish |
-| Variable | `ACR_LOGIN_SERVER` | ACR publish, for example `myregistry.azurecr.io` |
+| Variable | `ACR_LOGIN_SERVER` | ACR publish. This registry is `casemgmtkishore.azurecr.io` |
 | Variable | `AZURE_RESOURCE_GROUP` | App Service deploy |
 | Variable | `API_APP_NAME` | App Service deploy |
 | Variable | `WEB_APP_NAME` | App Service deploy |
 
 The Azure identity is a federated credential for this repository. It needs `AcrPush` on the registry. Each App Service uses a managed identity with `AcrPull` on that registry.
 
+### How the registry and GitHub sign-in were created
+
+Azure CLI was already installed and already signed in. No client secret was created, and none of the identifier values are written in this file. They are stored only as GitHub Actions secrets.
+
+On the Pay-As-You-Go subscription chosen for this project:
+
+1. Create the resource group `rg-casemgmt` in East US.
+2. Create a Basic registry named `casemgmtkishore` (`casemgmtkishore.azurecr.io`) with the admin user disabled.
+3. Create the Entra app `Case-Mgmt-DotNet-Azure-github` and its service principal.
+4. Add a federated credential for each GitHub Environment (`Development`, `Beta`, and `Production`). The issuer is `https://token.actions.githubusercontent.com`, the audience is `api://AzureADTokenExchange`, and the subject is `repo:javakishore-veleti/Case-Mgmt-DotNet-Azure:environment:<Environment>`.
+5. Grant that service principal `AcrPush` on the registry.
+6. Store `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as repository secrets and as secrets on each of those three GitHub Environments.
+7. Store `ACR_NAME` and `ACR_LOGIN_SERVER` as repository variables and as variables on those same environments.
+
+```bash
+az group create --name rg-casemgmt --location eastus
+az acr create --name casemgmtkishore --resource-group rg-casemgmt --sku Basic --admin-enabled false
+az ad app create --display-name Case-Mgmt-DotNet-Azure-github
+az ad sp create --id <application-id>
+az ad app federated-credential create --id <application-id> --parameters <credential-json>
+az role assignment create --role AcrPush --scope <registry-resource-id>
+gh secret set AZURE_CLIENT_ID
+gh secret set AZURE_TENANT_ID
+gh secret set AZURE_SUBSCRIPTION_ID
+gh variable set ACR_NAME --body casemgmtkishore
+gh variable set ACR_LOGIN_SERVER --body casemgmtkishore.azurecr.io
+```
+
+The `<application-id>`, tenant id, and subscription id are the secret values. Pass them to `gh secret set` from the shell, and do not commit them.
+
 | Workflow | When it runs | What it does |
 | --- | --- | --- |
 | `.github/workflows/ci.yaml` | Push to `main`, `develop`, or `feature/**`, a pull request, or a manual rerun | Builds the solution. No environment is selected. |
 | `.github/workflows/ci-azure-acr-publish.yaml` | Manual only | Builds the Docker images and pushes `casemgmt-api` and `casemgmt-web`, tagged with the commit SHA and the environment name. |
-| `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual only | Deploys the two ACR images you paste in, for example `myregistry.azurecr.io/casemgmt-api:beta`. |
+| `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual only | Deploys the two ACR images you paste in, for example `casemgmtkishore.azurecr.io/casemgmt-api:beta`. |
 
 The publish run lists the image names in its summary. Paste one API image and one Web image into the deploy run. The deploy workflow sets `ASPNETCORE_ENVIRONMENT` to the environment you selected and `WEBSITES_PORT` to `8080`. It does not change the connection string or the API address. Set those on the App Service. On the API app, set:
 
