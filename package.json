@@ -1,0 +1,10 @@
+{
+  "name": "case-mgmt",
+  "private": true,
+  "description": "Local commands for the Case Management API and Blazor app.",
+  "scripts": {
+    "local:apps:all:start": "node scripts/local-apps.mjs start",
+    "local:apps:all:stop": "node scripts/local-apps.mjs stop",
+    "local:apps:all:status": "node scripts/local-apps.mjs status"
+  }
+}

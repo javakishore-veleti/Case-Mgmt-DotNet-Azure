@@ -489,3 +489,6 @@ App_Data/
 *.db-shm
 *.db-wal
 /artifacts/
+
+# Local app process ids and logs
+.local/
