@@ -45,6 +45,7 @@ async function startAll() {
   if (current.every((status) => status.state === "running")) {
     console.log("Local apps are already running.");
     printStatuses(current);
+    openBrowser(webUrl());
     return;
   }
 
@@ -66,6 +67,22 @@ async function startAll() {
 
   console.log("Local apps started.");
   printStatuses(await Promise.all(apps.map(describeApp)));
+  openBrowser(webUrl());
+}
+
+function webUrl() {
+  return apps.find((app) => app.name === "web").url;
+}
+
+function openBrowser(url) {
+  const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
+  const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+  const child = spawn(command, args, { detached: true, stdio: "ignore" });
+  child.on("error", (error) => {
+    console.error(`Could not open ${url}: ${error.message}`);
+  });
+  child.unref();
+  console.log(`Opened ${url}`);
 }
 
 function startApp(app) {

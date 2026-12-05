@@ -85,6 +85,21 @@ On the web app, set:
 
 ## Logs
 
-The API writes a start line and a completion line for every HTTP request, including the status code and duration. The Blazor app does the same for every call it makes to the API. Both apps log the environment as they start, and again when the host is listening. Connection strings are not written to the log.
+Both apps write logs with the standard ASP.NET Core console logger. `appsettings.json` turns that logger on for every environment:
 
-When you use `npm run local:apps:all:start`, those lines are in `.local/apps/api.log` and `.local/apps/web.log`. A foreground `dotnet run` prints them in that terminal. In Azure App Service they also go to the platform diagnostic log, because that host sets `WEBSITE_SITE_NAME`. In the portal, open the app, then **Monitoring** > **App Service logs**, turn **Application Logging (Filesystem)** on, and set the level to **Information**. **Log stream** then shows startup and each API call. The same files are under `/home/LogFiles`.
+- `Logging:LogLevel:CaseMgmt.Api` and `CaseMgmt.Web` are `Information`, so startup lines and each API call are included. Development overrides those categories to `Debug`.
+- `Microsoft.AspNetCore` stays at `Warning`, and `Microsoft.Hosting.Lifetime` stays at `Information`, so the "listening on" line is kept and the rest of the framework stays quiet.
+- `Logging:Console` uses the simple formatter, one event per line, with a UTC timestamp.
+
+The API records every HTTP request in `RequestLoggingMiddleware`: method and path when the call starts, then status code and duration when it finishes. The Blazor app does the same for each outbound call in `ApiRequestLoggingHandler`. `Program.cs` in each app logs the environment at startup and the address when the host is listening. Connection strings are not written to the log.
+
+Those messages go to stdout. Where you read them depends on how you started the app:
+
+- `dotnet run` keeps the process in the foreground, so the same lines appear in that terminal.
+- `npm run local:apps:all:start` starts each `dotnet run` in the background and redirects that process's stdout and stderr to a file. `scripts/local-apps.mjs` writes the API to `.local/apps/api.log` and the Blazor app to `.local/apps/web.log`. Follow both with:
+
+```bash
+tail -f .local/apps/api.log .local/apps/web.log
+```
+
+In Azure App Service, `Program.cs` calls `AddAzureWebAppDiagnostics()` when `WEBSITE_SITE_NAME` is set. `appsettings.json` sets `AzureAppServicesFile` and `AzureAppServicesBlob` to `Information` for the app categories, which is what makes those same lines show up in the platform log. In the portal, open the app, then **Monitoring** > **App Service logs**, turn **Application Logging (Filesystem)** on, and set the level to **Information**. **Log stream** then shows startup and each API call. The same files are under `/home/LogFiles`.
