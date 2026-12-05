@@ -105,19 +105,19 @@ gh variable set ACR_LOGIN_SERVER --body casemgmtkishore.azurecr.io
 
 The `<application-id>`, tenant id, and subscription id are the secret values. Pass them to `gh secret set` from the shell, and do not commit them.
 
-To build the images, open **Actions**, choose **Azure-001-Setup-DockerImages-ACR-PUSH**, click **Run workflow**, and select `Development`, `Beta`, or `Production`. The run summary lists the pushed image names. Each image gets two tags: `development` for the latest Development build, and `development-20261205-e755d01` for that exact build (environment, UTC date, and the first 7 characters of the commit). Beta and Production use `beta` and `production` the same way. The other Azure workflows are also manual. Destroy workflows ask you to type `destroy` before they delete anything. The environment dropdown on a destroy workflow selects the GitHub sign-in. Deleting images or the registry removes the shared registry content, not only that environment's tag.
+To build the images, open **Actions**, choose **Azure-001-Setup-DockerImages-ACR-PUSH**, click **Run workflow**, and select `Development`, `Beta`, or `Production`. The run summary lists the pushed image names. Each image gets two tags: `development` for the latest Development build, and `development-20261205-e755d01` for that exact build (environment, UTC date, and the first 7 characters of the commit). Beta and Production use `beta` and `production` the same way. The other Azure workflows are also manual. GitHub cannot fill a dropdown from the registry before the run starts, so the image destroy and App Service deploy workflows sign in and read that environment's tags, newest first. A tag is included when its name is the environment, such as `development`, or starts with that name and a hyphen, such as `development-20261205-7c0616f`. Destroy workflows ask you to type `destroy` before they delete anything. Image destroy can list only, delete the newest image, or delete every image for the selected environment. It does not delete another environment's tags.
 
 | Workflow | When it runs | What it does |
 | --- | --- | --- |
 | `.github/workflows/ci.yaml` | Push to `main`, `develop`, or `feature/**`, a pull request, or a manual rerun | Builds the solution. No environment is selected. |
 | `Azure-001-Setup-DockerImages-ACR-PUSH` | Manual, with an environment dropdown | Builds the Docker images and pushes `casemgmt-api` and `casemgmt-web`. |
-| `Azure-001-Destroy-DockerImages` | Manual, with an environment dropdown | Deletes the `casemgmt-api` and `casemgmt-web` repositories from the registry. |
+| `Azure-001-Destroy-DockerImages` | Manual, with an environment dropdown | Reads that environment's tags from the registry, newest first, then lists them or deletes the newest image or all of that environment's images. |
 | `Azure-002-Check-AppServices-Status-PerEnv` | Manual, with an environment dropdown | Shows whether the API and Blazor App Services for that environment exist and their state. |
 | `Azure-002-AppServices-Destroy` | Manual, with an environment dropdown | Deletes the API and Blazor App Services named by that environment. |
 | `Azure-003-Destroy-ACR` | Manual, with an environment dropdown | Deletes the container registry. |
-| `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual, with an environment dropdown | Deploys the two ACR images you paste in, for example `casemgmtkishore.azurecr.io/casemgmt-api:beta-20261205-e755d01`. |
+| `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual, with an environment dropdown | Deploys the newest API and Blazor images for that environment. The image names come from the registry. |
 
-The publish run lists the image names in its summary. Paste one API image and one Web image into the deploy run. The deploy workflow sets `ASPNETCORE_ENVIRONMENT` to the environment you selected and `WEBSITES_PORT` to `8080`. It does not change the connection string or the API address. Set those on the App Service. On the API app, set:
+The publish run lists the image names in its summary. The deploy workflow reads the same registry and deploys the newest image for the environment you select. It sets `ASPNETCORE_ENVIRONMENT` to that environment and `WEBSITES_PORT` to `8080`. It does not change the connection string or the API address. Set those on the App Service. On the API app, set:
 
 | App setting | Value |
 | --- | --- |

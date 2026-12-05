@@ -1,5 +1,6 @@
 # Manual only. A push or pull request does not deploy.
-# Deploys the ACR images you provide to the API and Blazor App Services.
+# Reads this environment's tags from Azure Container Registry, newest first,
+# and deploys the newest API and Blazor images. You do not type the image name.
 # Select Development, Beta, or Production. The job uses that GitHub Environment.
 #
 # GitHub Environment variables: AZURE_RESOURCE_GROUP, API_APP_NAME, WEB_APP_NAME
@@ -18,14 +19,6 @@ on:
           - Development
           - Beta
           - Production
-      api_image:
-        description: ACR image for the API, for example myregistry.azurecr.io/casemgmt-api:beta
-        required: true
-        type: string
-      web_image:
-        description: ACR image for the Blazor app, for example myregistry.azurecr.io/casemgmt-web:beta
-        required: true
-        type: string
 
 permissions:
   id-token: write
@@ -41,31 +34,26 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     env:
-      API_IMAGE: ${{ inputs.api_image }}
-      WEB_IMAGE: ${{ inputs.web_image }}
       ASPNETCORE_ENVIRONMENT: ${{ inputs.environment }}
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
       API_APP_NAME: ${{ vars.API_APP_NAME }}
       WEB_APP_NAME: ${{ vars.WEB_APP_NAME }}
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
     steps:
-      - name: Require App Service settings and ACR images
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Require App Service and registry settings
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           missing=0
-          for name in AZURE_RESOURCE_GROUP API_APP_NAME WEB_APP_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+          for name in AZURE_RESOURCE_GROUP API_APP_NAME WEB_APP_NAME ACR_NAME ACR_LOGIN_SERVER AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
             if [ -z "${!name}" ]; then
               echo "Missing $name on the ${ASPNETCORE_ENVIRONMENT} environment."
-              missing=1
-            fi
-          done
-          image_pattern='^[a-z0-9][a-z0-9.-]*\.azurecr\.io/[a-z0-9]+([._/-][a-z0-9]+)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$'
-          for name in API_IMAGE WEB_IMAGE; do
-            value="${!name}"
-            if [[ ! "$value" =~ $image_pattern ]]; then
-              echo "$name must be an ACR image such as myregistry.azurecr.io/casemgmt-api:beta. Got: $value"
               missing=1
             fi
           done
@@ -93,19 +81,50 @@ jobs:
               --generic-configurations '{"acrUseManagedIdentityCreds": true, "healthCheckPath": "/health"}'
           done
 
+      - name: Choose the newest image for this environment
+        run: |
+          {
+            echo "### Newest ${ASPNETCORE_ENVIRONMENT} images"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          python3 CICD/Images/acr-env-tags.py \
+            --acr "$ACR_NAME" \
+            --login-server "$ACR_LOGIN_SERVER" \
+            --environment "$ASPNETCORE_ENVIRONMENT" \
+            --repository casemgmt-api \
+            --out "${RUNNER_TEMP}/casemgmt-api.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 CICD/Images/acr-env-tags.py \
+            --acr "$ACR_NAME" \
+            --login-server "$ACR_LOGIN_SERVER" \
+            --environment "$ASPNETCORE_ENVIRONMENT" \
+            --repository casemgmt-web \
+            --out "${RUNNER_TEMP}/casemgmt-web.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -c 'import json,sys; data=json.load(open(sys.argv[1]));
+image=data["newestImage"]
+if not image:
+    raise SystemExit(f"No {sys.argv[2]} image for this environment.")
+print(image)' "${RUNNER_TEMP}/casemgmt-api.json" casemgmt-api > "${RUNNER_TEMP}/api-image.txt"
+          python3 -c 'import json,sys; data=json.load(open(sys.argv[1]));
+image=data["newestImage"]
+if not image:
+    raise SystemExit(f"No {sys.argv[2]} image for this environment.")
+print(image)' "${RUNNER_TEMP}/casemgmt-web.json" casemgmt-web > "${RUNNER_TEMP}/web-image.txt"
+          echo "API_IMAGE=$(cat "${RUNNER_TEMP}/api-image.txt")" >> "$GITHUB_ENV"
+          echo "WEB_IMAGE=$(cat "${RUNNER_TEMP}/web-image.txt")" >> "$GITHUB_ENV"
+
       - name: Deploy the API ACR image
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ vars.API_APP_NAME }}
           resource-group-name: ${{ vars.AZURE_RESOURCE_GROUP }}
-          images: ${{ inputs.api_image }}
+          images: ${{ env.API_IMAGE }}
 
       - name: Deploy the Blazor ACR image
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ vars.WEB_APP_NAME }}
           resource-group-name: ${{ vars.AZURE_RESOURCE_GROUP }}
-          images: ${{ inputs.web_image }}
+          images: ${{ env.WEB_IMAGE }}
 
       - name: Write the deployed images
         run: |

@@ -1,8 +1,7 @@
-# Manual only. Deletes the casemgmt-api and casemgmt-web repositories from ACR.
-# The environment dropdown selects the GitHub sign-in. Both image repositories are shared,
-# so this removes every tag, not only the selected environment.
+# Manual only. Reads this environment's tags from Azure Container Registry, newest first.
+# GitHub cannot fill the form from the registry before the run starts, so the job makes that call.
 #
-# Variables: ACR_NAME
+# Variables: ACR_NAME, ACR_LOGIN_SERVER
 # Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
 name: Azure-001-Destroy-DockerImages
 
@@ -10,16 +9,24 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: Environment used to sign in
+        description: Environment
         required: true
         type: choice
         options:
           - Development
           - Beta
           - Production
-      confirm:
-        description: Type destroy to delete the images
+      selection:
+        description: Tags are read from the registry for this environment, newest first
         required: true
+        type: choice
+        options:
+          - List only
+          - Delete newest image
+          - Delete all images for this environment
+      confirm:
+        description: Type destroy to delete. Leave blank for List only.
+        required: false
         type: string
 
 permissions:
@@ -27,32 +34,38 @@ permissions:
   contents: read
 
 concurrency:
-  group: acr-destroy-images
+  group: acr-destroy-images-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:
   destroy-images:
-    name: Destroy images (${{ inputs.environment }})
+    name: ${{ inputs.selection }} (${{ inputs.environment }})
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     env:
       CONFIRM: ${{ inputs.confirm }}
+      SELECTION: ${{ inputs.selection }}
+      ENVIRONMENT_NAME: ${{ inputs.environment }}
       ACR_NAME: ${{ vars.ACR_NAME }}
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
     steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
       - name: Require confirmation and registry settings
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
-          if [ "$CONFIRM" != "destroy" ]; then
-            echo "Confirmation must be the word destroy."
+          if [ "$SELECTION" != "List only" ] && [ "$CONFIRM" != "destroy" ]; then
+            echo "Type destroy in confirm to delete images."
             exit 1
           fi
           missing=0
-          for name in ACR_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+          for name in ACR_NAME ACR_LOGIN_SERVER AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
             if [ -z "${!name}" ]; then
-              echo "Missing $name on the ${{ inputs.environment }} environment."
+              echo "Missing $name on the ${ENVIRONMENT_NAME} environment."
               missing=1
             fi
           done
@@ -65,17 +78,44 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Delete the image repositories
+      - name: Read this environment's images
         run: |
           {
-            echo "### Deleted image repositories from $ACR_NAME"
+            echo "### ${ENVIRONMENT_NAME} images in $ACR_LOGIN_SERVER"
+            echo ""
+            echo "Newest first. A tag matches when its name is the environment or starts with that name and a hyphen."
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
           for repository in casemgmt-api casemgmt-web; do
-            if az acr repository show --name "$ACR_NAME" --repository "$repository" >/dev/null 2>&1; then
-              az acr repository delete --name "$ACR_NAME" --repository "$repository" --yes
-              echo "- Deleted \`$repository\`" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "- \`$repository\` was not in the registry" >> "$GITHUB_STEP_SUMMARY"
+            python3 CICD/Images/acr-env-tags.py \
+              --acr "$ACR_NAME" \
+              --login-server "$ACR_LOGIN_SERVER" \
+              --environment "$ENVIRONMENT_NAME" \
+              --repository "$repository" \
+              --out "${RUNNER_TEMP}/${repository}.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Delete the selected images
+        if: inputs.selection != 'List only'
+        run: |
+          {
+            echo "### Deleted ${SELECTION}"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          mode="newest"
+          if [ "$SELECTION" = "Delete all images for this environment" ]; then
+            mode="all"
+          fi
+          for repository in casemgmt-api casemgmt-web; do
+            images="$(python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); chosen=data["images"] if sys.argv[2]=="all" else ([data["newestImage"]] if data["newestImage"] else []); print("\n".join(chosen))' "${RUNNER_TEMP}/${repository}.json" "$mode")"
+            if [ -z "$images" ]; then
+              echo "- \`$repository\` has no ${ENVIRONMENT_NAME} image" >> "$GITHUB_STEP_SUMMARY"
+              continue
             fi
+            while IFS= read -r image; do
+              image_ref="${image#*/}"
+              az acr repository delete --name "$ACR_NAME" --image "$image_ref" --yes
+              echo "- Deleted \`$image\`" >> "$GITHUB_STEP_SUMMARY"
+            done <<< "$images"
           done
