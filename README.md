@@ -84,7 +84,7 @@ On the Pay-As-You-Go subscription chosen for this project:
 1. Create the resource group `rg-casemgmt` in East US.
 2. Create a Basic registry named `casemgmtkishore` (`casemgmtkishore.azurecr.io`) with the admin user disabled.
 3. Create the Entra app `Case-Mgmt-DotNet-Azure-github` and its service principal.
-4. Add a federated credential for each GitHub Environment (`Development`, `Beta`, and `Production`). The issuer is `https://token.actions.githubusercontent.com`, the audience is `api://AzureADTokenExchange`, and the subject is `repo:javakishore-veleti/Case-Mgmt-DotNet-Azure:environment:<Environment>`.
+4. Add a federated credential for each GitHub Environment (`Development`, `Beta`, and `Production`). The issuer is `https://token.actions.githubusercontent.com` and the audience is `api://AzureADTokenExchange`. GitHub sends the subject with the owner id and repository id, `repo:javakishore-veleti@6062900/Case-Mgmt-DotNet-Azure@1484130192:environment:<Environment>`. A second credential keeps the name-only subject `repo:javakishore-veleti/Case-Mgmt-DotNet-Azure:environment:<Environment>`.
 5. Grant that service principal `AcrPush` and `AcrDelete` on the registry, and `Contributor` on `rg-casemgmt`, so the push, image-delete, and registry-delete workflows can run.
 6. Store `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as repository secrets and as secrets on each of those three GitHub Environments.
 7. Store `ACR_NAME` and `ACR_LOGIN_SERVER` as repository variables and as variables on those same environments.
