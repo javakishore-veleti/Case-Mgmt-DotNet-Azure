@@ -1,0 +1,75 @@
+# Manual only. Deletes the Azure Container Registry named by ACR_NAME.
+# The environment dropdown selects the GitHub sign-in. There is one shared registry.
+#
+# Variables: ACR_NAME
+# Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+name: Azure-003-Destroy-ACR
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment used to sign in
+        required: true
+        type: choice
+        options:
+          - Development
+          - Beta
+          - Production
+      confirm:
+        description: Type destroy to delete the registry
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: acr-destroy
+  cancel-in-progress: false
+
+jobs:
+  destroy-registry:
+    name: Destroy registry (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      CONFIRM: ${{ inputs.confirm }}
+      ACR_NAME: ${{ vars.ACR_NAME }}
+    steps:
+      - name: Require confirmation and registry settings
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          if [ "$CONFIRM" != "destroy" ]; then
+            echo "Confirmation must be the word destroy."
+            exit 1
+          fi
+          missing=0
+          for name in ACR_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then
+              echo "Missing $name on the ${{ inputs.environment }} environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Delete the registry
+        run: |
+          resource_group="$(az acr show --name "$ACR_NAME" --query resourceGroup -o tsv)"
+          az acr delete --name "$ACR_NAME" --resource-group "$resource_group" --yes
+          {
+            echo "### Deleted Azure Container Registry"
+            echo ""
+            echo "- \`$ACR_NAME\` in \`$resource_group\`"
+          } >> "$GITHUB_STEP_SUMMARY"

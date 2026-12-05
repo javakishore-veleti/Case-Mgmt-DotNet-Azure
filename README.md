@@ -85,7 +85,7 @@ On the Pay-As-You-Go subscription chosen for this project:
 2. Create a Basic registry named `casemgmtkishore` (`casemgmtkishore.azurecr.io`) with the admin user disabled.
 3. Create the Entra app `Case-Mgmt-DotNet-Azure-github` and its service principal.
 4. Add a federated credential for each GitHub Environment (`Development`, `Beta`, and `Production`). The issuer is `https://token.actions.githubusercontent.com`, the audience is `api://AzureADTokenExchange`, and the subject is `repo:javakishore-veleti/Case-Mgmt-DotNet-Azure:environment:<Environment>`.
-5. Grant that service principal `AcrPush` on the registry.
+5. Grant that service principal `AcrPush` and `AcrDelete` on the registry, and `Contributor` on `rg-casemgmt`, so the push, image-delete, and registry-delete workflows can run.
 6. Store `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as repository secrets and as secrets on each of those three GitHub Environments.
 7. Store `ACR_NAME` and `ACR_LOGIN_SERVER` as repository variables and as variables on those same environments.
 
@@ -105,11 +105,17 @@ gh variable set ACR_LOGIN_SERVER --body casemgmtkishore.azurecr.io
 
 The `<application-id>`, tenant id, and subscription id are the secret values. Pass them to `gh secret set` from the shell, and do not commit them.
 
+To build the images, open **Actions**, choose **Azure-001-Setup-DockerImages-ACR-PUSH**, click **Run workflow**, and select `Development`, `Beta`, or `Production`. The run summary lists the pushed image names. The other Azure workflows are also manual. Destroy workflows ask you to type `destroy` before they delete anything. The environment dropdown on a destroy workflow selects the GitHub sign-in. Deleting images or the registry removes the shared registry content, not only that environment's tag.
+
 | Workflow | When it runs | What it does |
 | --- | --- | --- |
 | `.github/workflows/ci.yaml` | Push to `main`, `develop`, or `feature/**`, a pull request, or a manual rerun | Builds the solution. No environment is selected. |
-| `.github/workflows/ci-azure-acr-publish.yaml` | Manual only | Builds the Docker images and pushes `casemgmt-api` and `casemgmt-web`, tagged with the commit SHA and the environment name. |
-| `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual only | Deploys the two ACR images you paste in, for example `casemgmtkishore.azurecr.io/casemgmt-api:beta`. |
+| `Azure-001-Setup-DockerImages-ACR-PUSH` | Manual, with an environment dropdown | Builds the Docker images and pushes `casemgmt-api` and `casemgmt-web`. |
+| `Azure-001-Destroy-DockerImages` | Manual, with an environment dropdown | Deletes the `casemgmt-api` and `casemgmt-web` repositories from the registry. |
+| `Azure-002-Check-AppServices-Status-PerEnv` | Manual, with an environment dropdown | Shows whether the API and Blazor App Services for that environment exist and their state. |
+| `Azure-002-AppServices-Destroy` | Manual, with an environment dropdown | Deletes the API and Blazor App Services named by that environment. |
+| `Azure-003-Destroy-ACR` | Manual, with an environment dropdown | Deletes the container registry. |
+| `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual, with an environment dropdown | Deploys the two ACR images you paste in, for example `casemgmtkishore.azurecr.io/casemgmt-api:beta`. |
 
 The publish run lists the image names in its summary. Paste one API image and one Web image into the deploy run. The deploy workflow sets `ASPNETCORE_ENVIRONMENT` to the environment you selected and `WEBSITES_PORT` to `8080`. It does not change the connection string or the API address. Set those on the App Service. On the API app, set:
 

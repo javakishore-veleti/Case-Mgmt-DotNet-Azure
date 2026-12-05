@@ -1,0 +1,81 @@
+# Manual only. Deletes the casemgmt-api and casemgmt-web repositories from ACR.
+# The environment dropdown selects the GitHub sign-in. Both image repositories are shared,
+# so this removes every tag, not only the selected environment.
+#
+# Variables: ACR_NAME
+# Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+name: Azure-001-Destroy-DockerImages
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment used to sign in
+        required: true
+        type: choice
+        options:
+          - Development
+          - Beta
+          - Production
+      confirm:
+        description: Type destroy to delete the images
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: acr-destroy-images
+  cancel-in-progress: false
+
+jobs:
+  destroy-images:
+    name: Destroy images (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      CONFIRM: ${{ inputs.confirm }}
+      ACR_NAME: ${{ vars.ACR_NAME }}
+    steps:
+      - name: Require confirmation and registry settings
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          if [ "$CONFIRM" != "destroy" ]; then
+            echo "Confirmation must be the word destroy."
+            exit 1
+          fi
+          missing=0
+          for name in ACR_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then
+              echo "Missing $name on the ${{ inputs.environment }} environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Delete the image repositories
+        run: |
+          {
+            echo "### Deleted image repositories from $ACR_NAME"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          for repository in casemgmt-api casemgmt-web; do
+            if az acr repository show --name "$ACR_NAME" --repository "$repository" >/dev/null 2>&1; then
+              az acr repository delete --name "$ACR_NAME" --repository "$repository" --yes
+              echo "- Deleted \`$repository\`" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- \`$repository\` was not in the registry" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done

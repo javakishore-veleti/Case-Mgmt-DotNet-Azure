@@ -1,0 +1,81 @@
+# Manual only. Deletes the API and Blazor App Services for the selected environment.
+#
+# Variables: AZURE_RESOURCE_GROUP, API_APP_NAME, WEB_APP_NAME
+# Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+name: Azure-002-AppServices-Destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        required: true
+        type: choice
+        options:
+          - Development
+          - Beta
+          - Production
+      confirm:
+        description: Type destroy to delete the App Services
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: appservice-destroy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    name: Destroy (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      CONFIRM: ${{ inputs.confirm }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      API_APP_NAME: ${{ vars.API_APP_NAME }}
+      WEB_APP_NAME: ${{ vars.WEB_APP_NAME }}
+    steps:
+      - name: Require confirmation and App Service settings
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          if [ "$CONFIRM" != "destroy" ]; then
+            echo "Confirmation must be the word destroy."
+            exit 1
+          fi
+          missing=0
+          for name in AZURE_RESOURCE_GROUP API_APP_NAME WEB_APP_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then
+              echo "Missing $name on the ${{ inputs.environment }} environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Delete both App Services
+        run: |
+          {
+            echo "### Deleted App Services for ${{ inputs.environment }}"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          for app_name in "$API_APP_NAME" "$WEB_APP_NAME"; do
+            if az webapp show --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" --query name -o tsv >/dev/null 2>&1; then
+              az webapp delete --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP"
+              echo "- Deleted \`$app_name\`" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- \`$app_name\` was not found" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done

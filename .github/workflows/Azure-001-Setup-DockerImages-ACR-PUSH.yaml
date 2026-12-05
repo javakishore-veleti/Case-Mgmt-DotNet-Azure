@@ -1,11 +1,9 @@
-# Manual only. A push or pull request does not build or publish images.
-# Builds the API and Blazor images and pushes them to Azure Container Registry.
-# Select Development, Beta, or Production. The job uses that GitHub Environment.
+# Manual only. Builds the API and Blazor images and pushes them to Azure Container Registry.
+# The environment selects the GitHub Environment used to sign in and the image tag.
 #
-# GitHub Environment variables: ACR_NAME, ACR_LOGIN_SERVER
-# GitHub Environment secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-# The Azure identity signs in with OIDC and needs AcrPush on the registry.
-name: Publish images to Azure Container Registry
+# Variables: ACR_NAME, ACR_LOGIN_SERVER
+# Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+name: Azure-001-Setup-DockerImages-ACR-PUSH
 
 on:
   workflow_dispatch:
@@ -117,8 +115,6 @@ jobs:
         run: |
           {
             echo "### ACR images for ${{ inputs.environment }}"
-            echo ""
-            echo "Paste one API image and one Web image into **Deploy containers to Azure App Service**."
             echo ""
             echo "- API \`${{ env.API_SHA_IMAGE }}\`"
             echo "- API \`${{ env.API_ENV_IMAGE }}\`"
