@@ -1,0 +1,127 @@
+# Manual only. A push or pull request does not build or publish images.
+# Builds the API and Blazor images and pushes them to Azure Container Registry.
+# Select Development, Beta, or Production. The job uses that GitHub Environment.
+#
+# GitHub Environment variables: ACR_NAME, ACR_LOGIN_SERVER
+# GitHub Environment secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+# The Azure identity signs in with OIDC and needs AcrPush on the registry.
+name: Publish images to Azure Container Registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        required: true
+        type: choice
+        options:
+          - Development
+          - Beta
+          - Production
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: acr-publish-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Require registry settings
+        env:
+          ACR_NAME: ${{ vars.ACR_NAME }}
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          missing=0
+          for name in ACR_NAME ACR_LOGIN_SERVER AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then
+              echo "Missing $name on the ${{ inputs.environment }} environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Get an ACR access token
+        id: acr-token
+        env:
+          ACR_NAME: ${{ vars.ACR_NAME }}
+        run: |
+          token="$(az acr login --name "$ACR_NAME" --expose-token --output tsv --query accessToken)"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Sign in to ACR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ vars.ACR_LOGIN_SERVER }}
+          username: 00000000-0000-0000-0000-000000000000
+          password: ${{ steps.acr-token.outputs.token }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Set image names
+        env:
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+        run: |
+          environment_tag="$(printf '%s' "$ENVIRONMENT_NAME" | tr '[:upper:]' '[:lower:]')"
+          {
+            echo "ENVIRONMENT_TAG=$environment_tag"
+            echo "API_SHA_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-api:${GITHUB_SHA}"
+            echo "API_ENV_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-api:${environment_tag}"
+            echo "WEB_SHA_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-web:${GITHUB_SHA}"
+            echo "WEB_ENV_IMAGE=${ACR_LOGIN_SERVER}/casemgmt-web:${environment_tag}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build and push the API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/CaseMgmt.Api/Dockerfile
+          push: true
+          tags: |
+            ${{ env.API_SHA_IMAGE }}
+            ${{ env.API_ENV_IMAGE }}
+
+      - name: Build and push the Blazor image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/CaseMgmt.Web/Dockerfile
+          push: true
+          tags: |
+            ${{ env.WEB_SHA_IMAGE }}
+            ${{ env.WEB_ENV_IMAGE }}
+
+      - name: Write the image names
+        run: |
+          {
+            echo "### ACR images for ${{ inputs.environment }}"
+            echo ""
+            echo "Paste one API image and one Web image into **Deploy containers to Azure App Service**."
+            echo ""
+            echo "- API \`${{ env.API_SHA_IMAGE }}\`"
+            echo "- API \`${{ env.API_ENV_IMAGE }}\`"
+            echo "- Web \`${{ env.WEB_SHA_IMAGE }}\`"
+            echo "- Web \`${{ env.WEB_ENV_IMAGE }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

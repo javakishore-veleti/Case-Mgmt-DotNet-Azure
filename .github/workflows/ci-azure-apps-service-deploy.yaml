@@ -1,0 +1,117 @@
+# Manual only. A push or pull request does not deploy.
+# Deploys the ACR images you provide to the API and Blazor App Services.
+# Select Development, Beta, or Production. The job uses that GitHub Environment.
+#
+# GitHub Environment variables: AZURE_RESOURCE_GROUP, API_APP_NAME, WEB_APP_NAME
+# GitHub Environment secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+# Each App Service is a Linux container app. Its managed identity needs AcrPull on the registry.
+name: Deploy containers to Azure App Service
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        required: true
+        type: choice
+        options:
+          - Development
+          - Beta
+          - Production
+      api_image:
+        description: ACR image for the API, for example myregistry.azurecr.io/casemgmt-api:beta
+        required: true
+        type: string
+      web_image:
+        description: ACR image for the Blazor app, for example myregistry.azurecr.io/casemgmt-web:beta
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: appservice-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      API_IMAGE: ${{ inputs.api_image }}
+      WEB_IMAGE: ${{ inputs.web_image }}
+      ASPNETCORE_ENVIRONMENT: ${{ inputs.environment }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      API_APP_NAME: ${{ vars.API_APP_NAME }}
+      WEB_APP_NAME: ${{ vars.WEB_APP_NAME }}
+    steps:
+      - name: Require App Service settings and ACR images
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          missing=0
+          for name in AZURE_RESOURCE_GROUP API_APP_NAME WEB_APP_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then
+              echo "Missing $name on the ${ASPNETCORE_ENVIRONMENT} environment."
+              missing=1
+            fi
+          done
+          image_pattern='^[a-z0-9][a-z0-9.-]*\.azurecr\.io/[a-z0-9]+([._/-][a-z0-9]+)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$'
+          for name in API_IMAGE WEB_IMAGE; do
+            value="${!name}"
+            if [[ ! "$value" =~ $image_pattern ]]; then
+              echo "$name must be an ACR image such as myregistry.azurecr.io/casemgmt-api:beta. Got: $value"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Point both apps at their container settings
+        run: |
+          for app_name in "$API_APP_NAME" "$WEB_APP_NAME"; do
+            az webapp config appsettings set \
+              --name "$app_name" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --settings \
+              ASPNETCORE_ENVIRONMENT="$ASPNETCORE_ENVIRONMENT" \
+              WEBSITES_PORT=8080
+            az webapp config set \
+              --name "$app_name" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --generic-configurations '{"acrUseManagedIdentityCreds": true, "healthCheckPath": "/health"}'
+          done
+
+      - name: Deploy the API ACR image
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.API_APP_NAME }}
+          resource-group-name: ${{ vars.AZURE_RESOURCE_GROUP }}
+          images: ${{ inputs.api_image }}
+
+      - name: Deploy the Blazor ACR image
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.WEB_APP_NAME }}
+          resource-group-name: ${{ vars.AZURE_RESOURCE_GROUP }}
+          images: ${{ inputs.web_image }}
+
+      - name: Write the deployed images
+        run: |
+          {
+            echo "### Deployed to ${ASPNETCORE_ENVIRONMENT}"
+            echo ""
+            echo "- API \`$API_APP_NAME\` from \`$API_IMAGE\`"
+            echo "- Web \`$WEB_APP_NAME\` from \`$WEB_IMAGE\`"
+          } >> "$GITHUB_STEP_SUMMARY"

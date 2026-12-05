@@ -58,14 +58,30 @@ Sample cases are seeded only in Development.
 
 ## Azure App Services
 
-Create one Linux App Service for the API and one for the Blazor app in each environment you deploy. Both target `net10.0`. Publish each project on its own; do not publish the solution as a single site.
+Create one Linux container App Service for the API and one for the Blazor app in each environment. Both images listen on port 8080. GitHub Actions builds them from `src/CaseMgmt.Api/Dockerfile` and `src/CaseMgmt.Web/Dockerfile`, pushes them to Azure Container Registry, and deploys the images you name.
 
-```bash
-dotnet publish src/CaseMgmt.Api/CaseMgmt.Api.csproj -c Release -o ./artifacts/api
-dotnet publish src/CaseMgmt.Web/CaseMgmt.Web.csproj -c Release -o ./artifacts/web
-```
+Each workflow asks you to select `Development`, `Beta`, or `Production`. The run uses the GitHub Environment of that name, so the registry and the App Service names can differ per environment. Create those three GitHub Environments and give each one:
 
-Deploy each folder to its App Service (zip deploy, `az webapp deploy`, or a GitHub Action). On the API app, set:
+| Kind | Name | Used by |
+| --- | --- | --- |
+| Secret | `AZURE_CLIENT_ID` | ACR publish and App Service deploy |
+| Secret | `AZURE_TENANT_ID` | ACR publish and App Service deploy |
+| Secret | `AZURE_SUBSCRIPTION_ID` | ACR publish and App Service deploy |
+| Variable | `ACR_NAME` | ACR publish |
+| Variable | `ACR_LOGIN_SERVER` | ACR publish, for example `myregistry.azurecr.io` |
+| Variable | `AZURE_RESOURCE_GROUP` | App Service deploy |
+| Variable | `API_APP_NAME` | App Service deploy |
+| Variable | `WEB_APP_NAME` | App Service deploy |
+
+The Azure identity is a federated credential for this repository. It needs `AcrPush` on the registry. Each App Service uses a managed identity with `AcrPull` on that registry.
+
+| Workflow | When it runs | What it does |
+| --- | --- | --- |
+| `.github/workflows/ci.yaml` | Push, pull request, or manual | Builds the solution. This is the only workflow that runs on its own. Automatic runs select Development. |
+| `.github/workflows/ci-azure-acr-publish.yaml` | Manual only | Builds the Docker images and pushes `casemgmt-api` and `casemgmt-web`, tagged with the commit SHA and the environment name. |
+| `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual only | Deploys the two ACR images you paste in, for example `myregistry.azurecr.io/casemgmt-api:beta`. |
+
+The publish run lists the image names in its summary. Paste one API image and one Web image into the deploy run. The deploy workflow sets `ASPNETCORE_ENVIRONMENT` to the environment you selected and `WEBSITES_PORT` to `8080`. It does not change the connection string or the API address. Set those on the App Service. On the API app, set:
 
 | App setting | Value |
 | --- | --- |
