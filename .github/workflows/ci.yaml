@@ -1,22 +1,15 @@
-# Builds the solution. Run it manually to select Development, Beta, or Production.
-# Push and pull request runs use the Development environment.
+# Builds the solution on every push and pull request.
+# This workflow does not select Development, Beta, or Production.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - develop
+      - "feature/**"
   pull_request:
   workflow_dispatch:
-    inputs:
-      environment:
-        description: Environment
-        required: true
-        type: choice
-        options:
-          - Development
-          - Beta
-          - Production
-        default: Development
 
 permissions:
   contents: read
@@ -27,11 +20,8 @@ concurrency:
 
 jobs:
   build:
-    name: Build (${{ inputs.environment || 'Development' }})
+    name: Build
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment || 'Development' }}
-    env:
-      ASPNETCORE_ENVIRONMENT: ${{ inputs.environment || 'Development' }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4

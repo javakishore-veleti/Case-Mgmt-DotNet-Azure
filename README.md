@@ -60,7 +60,7 @@ Sample cases are seeded only in Development.
 
 Create one Linux container App Service for the API and one for the Blazor app in each environment. Both images listen on port 8080. GitHub Actions builds them from `CICD/Images/Api/Dockerfile` and `CICD/Images/Web/Dockerfile`, pushes them to Azure Container Registry, and deploys the images you name.
 
-Each workflow asks you to select `Development`, `Beta`, or `Production`. The run uses the GitHub Environment of that name, so the registry and the App Service names can differ per environment. Create those three GitHub Environments and give each one:
+The solution build does not choose an environment. It runs on pushes to `main`, `develop`, and `feature/**`, and on pull requests. The ACR publish and App Service deploy workflows are manual, and each asks you to select `Development`, `Beta`, or `Production`. That run uses the GitHub Environment of the same name, so the registry and the App Service names can differ per environment. Create those three GitHub Environments and give each one:
 
 | Kind | Name | Used by |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ The Azure identity is a federated credential for this repository. It needs `AcrP
 
 | Workflow | When it runs | What it does |
 | --- | --- | --- |
-| `.github/workflows/ci.yaml` | Push, pull request, or manual | Builds the solution. This is the only workflow that runs on its own. Automatic runs select Development. |
+| `.github/workflows/ci.yaml` | Push to `main`, `develop`, or `feature/**`, a pull request, or a manual rerun | Builds the solution. No environment is selected. |
 | `.github/workflows/ci-azure-acr-publish.yaml` | Manual only | Builds the Docker images and pushes `casemgmt-api` and `casemgmt-web`, tagged with the commit SHA and the environment name. |
 | `.github/workflows/ci-azure-apps-service-deploy.yaml` | Manual only | Deploys the two ACR images you paste in, for example `myregistry.azurecr.io/casemgmt-api:beta`. |
 
