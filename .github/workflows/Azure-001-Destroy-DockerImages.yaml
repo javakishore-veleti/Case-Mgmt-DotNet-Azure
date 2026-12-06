@@ -25,9 +25,13 @@ on:
           - Delete newest image
           - Delete all images for this environment
       confirm:
-        description: Type destroy to delete. Leave blank for List only.
-        required: false
-        type: string
+        description: Confirmation
+        required: true
+        type: choice
+        default: no
+        options:
+          - no
+          - destroy
 
 permissions:
   id-token: write
@@ -59,7 +63,7 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           if [ "$SELECTION" != "List only" ] && [ "$CONFIRM" != "destroy" ]; then
-            echo "Type destroy in confirm to delete images."
+            echo "Choose destroy in Confirmation to remove images."
             exit 1
           fi
           missing=0

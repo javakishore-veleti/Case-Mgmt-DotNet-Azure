@@ -16,9 +16,13 @@ on:
           - Beta
           - Production
       confirm:
-        description: Type destroy to delete the App Services
+        description: Confirmation
         required: true
-        type: string
+        type: choice
+        default: no
+        options:
+          - no
+          - destroy
 
 permissions:
   id-token: write
@@ -46,7 +50,7 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           if [ "$CONFIRM" != "destroy" ]; then
-            echo "Confirmation must be the word destroy."
+            echo "Choose destroy in Confirmation to remove the App Services."
             exit 1
           fi
           missing=0
