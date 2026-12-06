@@ -16,14 +16,6 @@ on:
           - Development
           - Beta
           - Production
-      confirm:
-        description: Confirmation
-        required: true
-        type: choice
-        default: keep
-        options:
-          - keep
-          - destroy
 
 permissions:
   id-token: write
@@ -39,19 +31,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     env:
-      CONFIRM: ${{ inputs.confirm }}
       ACR_NAME: ${{ vars.ACR_NAME }}
     steps:
-      - name: Require confirmation and registry settings
+      - name: Require registry settings
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
-          if [ "$CONFIRM" != "destroy" ]; then
-            echo "Choose destroy in Confirmation to remove the registry."
-            exit 1
-          fi
           missing=0
           for name in ACR_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
             if [ -z "${!name}" ]; then

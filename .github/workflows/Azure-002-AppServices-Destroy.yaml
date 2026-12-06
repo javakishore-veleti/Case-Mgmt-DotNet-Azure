@@ -15,14 +15,6 @@ on:
           - Development
           - Beta
           - Production
-      confirm:
-        description: Confirmation
-        required: true
-        type: choice
-        default: keep
-        options:
-          - keep
-          - destroy
 
 permissions:
   id-token: write
@@ -38,21 +30,16 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     env:
-      CONFIRM: ${{ inputs.confirm }}
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
       API_APP_NAME: ${{ vars.API_APP_NAME }}
       WEB_APP_NAME: ${{ vars.WEB_APP_NAME }}
     steps:
-      - name: Require confirmation and App Service settings
+      - name: Require App Service settings
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
-          if [ "$CONFIRM" != "destroy" ]; then
-            echo "Choose destroy in Confirmation to remove the App Services."
-            exit 1
-          fi
           missing=0
           for name in AZURE_RESOURCE_GROUP API_APP_NAME WEB_APP_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
             if [ -z "${!name}" ]; then
