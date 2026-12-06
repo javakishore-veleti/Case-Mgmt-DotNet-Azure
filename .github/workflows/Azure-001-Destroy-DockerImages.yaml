@@ -17,21 +17,14 @@ on:
           - Beta
           - Production
       selection:
-        description: Tags are read from the registry for this environment, newest first
+        description: Action
         required: true
         type: choice
+        default: List images only
         options:
-          - List only
-          - Delete newest image
-          - Delete all images for this environment
-      confirm:
-        description: Confirmation
-        required: true
-        type: choice
-        default: keep
-        options:
-          - keep
-          - destroy
+          - List images only
+          - Destroy the newest image
+          - Destroy all images for this environment
 
 permissions:
   id-token: write
@@ -47,7 +40,6 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     env:
-      CONFIRM: ${{ inputs.confirm }}
       SELECTION: ${{ inputs.selection }}
       ENVIRONMENT_NAME: ${{ inputs.environment }}
       ACR_NAME: ${{ vars.ACR_NAME }}
@@ -56,16 +48,12 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v4
 
-      - name: Require confirmation and registry settings
+      - name: Require registry settings
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
-          if [ "$SELECTION" != "List only" ] && [ "$CONFIRM" != "destroy" ]; then
-            echo "Choose destroy in Confirmation to remove images."
-            exit 1
-          fi
           missing=0
           for name in ACR_NAME ACR_LOGIN_SERVER AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
             if [ -z "${!name}" ]; then
@@ -101,14 +89,14 @@ jobs:
           done
 
       - name: Delete the selected images
-        if: inputs.selection != 'List only'
+        if: inputs.selection != 'List images only'
         run: |
           {
             echo "### Deleted ${SELECTION}"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
           mode="newest"
-          if [ "$SELECTION" = "Delete all images for this environment" ]; then
+          if [ "$SELECTION" = "Destroy all images for this environment" ]; then
             mode="all"
           fi
           for repository in casemgmt-api casemgmt-web; do
