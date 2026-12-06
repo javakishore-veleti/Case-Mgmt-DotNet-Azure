@@ -57,10 +57,27 @@ jobs:
 
       - name: Delete the registry
         run: |
-          resource_group="$(az acr show --name "$ACR_NAME" --query resourceGroup -o tsv)"
+          set +e
+          show_output="$(az acr show --name "$ACR_NAME" --query resourceGroup -o tsv 2>&1)"
+          show_status=$?
+          set -e
+          if [ "$show_status" -ne 0 ]; then
+            if printf '%s' "$show_output" | grep -q "could not be found"; then
+              echo "Registry $ACR_NAME was not found. Nothing to delete."
+              {
+                echo "### Azure Container Registry"
+                echo ""
+                echo "- \`$ACR_NAME\` was not found. Nothing to delete."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            printf '%s\n' "$show_output"
+            exit "$show_status"
+          fi
+          resource_group="$show_output"
           az acr delete --name "$ACR_NAME" --resource-group "$resource_group" --yes
           {
             echo "### Deleted Azure Container Registry"
             echo ""
-            echo "- \`$ACR_NAME\` in \`$resource_group\`"
+            echo "- Deleted \`$ACR_NAME\` in \`$resource_group\`"
           } >> "$GITHUB_STEP_SUMMARY"
