@@ -19,9 +19,9 @@ on:
         description: Confirmation
         required: true
         type: choice
-        default: no
+        default: keep
         options:
-          - no
+          - keep
           - destroy
 
 permissions:
