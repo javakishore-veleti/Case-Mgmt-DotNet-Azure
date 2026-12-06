@@ -7,7 +7,25 @@ import subprocess
 import sys
 
 
-def show_tags(acr: str, repository: str) -> list[dict]:
+def command_message(result: subprocess.CompletedProcess[str]) -> str:
+    return f"{result.stderr}\n{result.stdout}".lower()
+
+
+def registry_is_missing(result: subprocess.CompletedProcess[str]) -> bool:
+    message = command_message(result)
+    return (
+        "could not connect to the registry" in message
+        or "verify that the registry exists" in message
+        or "microsoft.containerregistry/registries" in message and "could not be found" in message
+    )
+
+
+def repository_is_missing(result: subprocess.CompletedProcess[str]) -> bool:
+    message = command_message(result)
+    return "could not find" in message or "not found" in message or "repositorynotfound" in message
+
+
+def show_tags(acr: str, repository: str) -> tuple[list[dict], bool]:
     result = subprocess.run(
         [
             "az",
@@ -28,12 +46,11 @@ def show_tags(acr: str, repository: str) -> list[dict]:
         capture_output=True,
     )
     if result.returncode != 0:
-        message = f"{result.stderr}\n{result.stdout}".lower()
-        if "could not find" in message or "not found" in message or "repositorynotfound" in message:
-            return []
+        if registry_is_missing(result) or repository_is_missing(result):
+            return [], registry_is_missing(result)
         sys.stderr.write(result.stderr)
         raise SystemExit(result.returncode)
-    return json.loads(result.stdout or "[]")
+    return json.loads(result.stdout or "[]"), False
 
 
 def env_tags(tags: list[dict], environment: str) -> list[dict]:
@@ -83,13 +100,14 @@ def main() -> None:
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
-    all_tags = show_tags(args.acr, args.repository)
+    all_tags, registry_missing = show_tags(args.acr, args.repository)
     matched = env_tags(all_tags, args.environment)
     matched_names = {tag["name"] for tag in matched}
     others = [tag for tag in all_tags if tag["name"] not in matched_names]
     others.sort(key=lambda tag: tag.get("lastUpdateTime") or "", reverse=True)
     payload = {
         "repository": args.repository,
+        "registryFound": not registry_missing,
         "tags": [
             {
                 "name": tag["name"],
@@ -112,6 +130,9 @@ def main() -> None:
     with open(args.out, "w", encoding="utf-8") as handle:
         json.dump(payload, handle)
 
+    if registry_missing:
+        print(f"Registry {args.acr} was not found. Nothing to delete.")
+        return
     print(f"{args.repository}: {len(matched)} tag(s) for {args.environment}, newest first")
     if not matched:
         print("No tags for this environment.")

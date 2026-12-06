@@ -41,7 +41,7 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           missing=0
-          for name in AZURE_RESOURCE_GROUP API_APP_NAME WEB_APP_NAME AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
             if [ -z "${!name}" ]; then
               echo "Missing $name on the ${{ inputs.environment }} environment."
               missing=1
@@ -59,9 +59,14 @@ jobs:
       - name: Delete both App Services
         run: |
           {
-            echo "### Deleted App Services for ${{ inputs.environment }}"
+            echo "### App Services for ${{ inputs.environment }}"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$AZURE_RESOURCE_GROUP" ] || [ -z "$API_APP_NAME" ] || [ -z "$WEB_APP_NAME" ]; then
+            echo "No App Services are configured for ${{ inputs.environment }}. Nothing to delete."
+            echo "- No App Services are configured for ${{ inputs.environment }}. Nothing to delete." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           for app_name in "$API_APP_NAME" "$WEB_APP_NAME"; do
             if az webapp show --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" --query name -o tsv >/dev/null 2>&1; then
               az webapp delete --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP"

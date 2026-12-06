@@ -78,6 +78,7 @@ jobs:
             echo "Newest first. A tag matches when its name is the environment or starts with that name and a hyphen."
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
           for repository in casemgmt-api casemgmt-web; do
             python3 CICD/Images/acr-env-tags.py \
               --acr "$ACR_NAME" \
@@ -99,15 +100,40 @@ jobs:
           if [ "$SELECTION" = "Destroy all images for this environment" ]; then
             mode="all"
           fi
+          reported_missing_registry=0
           for repository in casemgmt-api casemgmt-web; do
-            images="$(python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); chosen=data["images"] if sys.argv[2]=="all" else ([data["newestImage"]] if data["newestImage"] else []); print("\n".join(chosen))' "${RUNNER_TEMP}/${repository}.json" "$mode")"
+            tag_file="${RUNNER_TEMP}/${repository}.json"
+            if [ ! -f "$tag_file" ]; then
+              echo "- \`$repository\` was not found. Nothing to delete." >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            registry_found="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("registryFound", True))' "$tag_file")"
+            if [ "$registry_found" = "False" ]; then
+              if [ "$reported_missing_registry" -eq 0 ]; then
+                echo "- Registry \`$ACR_NAME\` was not found. Nothing to delete." >> "$GITHUB_STEP_SUMMARY"
+                reported_missing_registry=1
+              fi
+              continue
+            fi
+            images="$(python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); chosen=data["images"] if sys.argv[2]=="all" else ([data["newestImage"]] if data["newestImage"] else []); print("\n".join(chosen))' "$tag_file" "$mode")"
             if [ -z "$images" ]; then
               echo "- \`$repository\` has no ${ENVIRONMENT_NAME} image" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
             while IFS= read -r image; do
               image_ref="${image#*/}"
-              az acr repository delete --name "$ACR_NAME" --image "$image_ref" --yes
+              set +e
+              delete_output="$(az acr repository delete --name "$ACR_NAME" --image "$image_ref" --yes 2>&1)"
+              delete_status=$?
+              set -e
+              if [ "$delete_status" -ne 0 ]; then
+                if printf '%s' "$delete_output" | grep -Eqi "not found|could not find|could not be found|could not connect"; then
+                  echo "- \`$image\` was not found. Nothing to delete." >> "$GITHUB_STEP_SUMMARY"
+                  continue
+                fi
+                printf '%s\n' "$delete_output"
+                exit "$delete_status"
+              fi
               echo "- Deleted \`$image\`" >> "$GITHUB_STEP_SUMMARY"
             done <<< "$images"
           done
