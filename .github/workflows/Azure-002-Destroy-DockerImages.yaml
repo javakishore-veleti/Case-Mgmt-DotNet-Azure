@@ -3,7 +3,7 @@
 #
 # Variables: ACR_NAME, ACR_LOGIN_SERVER
 # Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-name: Azure-001-Destroy-DockerImages
+name: Azure-002-Destroy-DockerImages
 
 on:
   workflow_dispatch:

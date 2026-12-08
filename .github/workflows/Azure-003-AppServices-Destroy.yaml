@@ -2,7 +2,7 @@
 #
 # Variables: AZURE_RESOURCE_GROUP, API_APP_NAME, WEB_APP_NAME
 # Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-name: Azure-002-AppServices-Destroy
+name: Azure-003-AppServices-Destroy
 
 on:
   workflow_dispatch:

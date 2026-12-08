@@ -2,7 +2,7 @@
 #
 # Variables: AZURE_RESOURCE_GROUP, API_APP_NAME, WEB_APP_NAME
 # Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-name: Azure-002-Check-AppServices-Status-PerEnv
+name: Azure-003-Check-AppServices-Status-PerEnv
 
 on:
   workflow_dispatch:

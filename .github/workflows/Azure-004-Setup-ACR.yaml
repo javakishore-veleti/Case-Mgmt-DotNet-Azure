@@ -4,7 +4,7 @@
 #
 # Fixed names: resource group rg-casemgmt in East US, registry casemgmtkishore.
 # Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-name: Azure-003-Setup-ACR
+name: Azure-004-Setup-ACR
 
 on:
   workflow_dispatch:

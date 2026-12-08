@@ -1,0 +1,78 @@
+# Manual only. Stops the API and Blazor App Services for the selected environment.
+# The apps stay in the resource group. Azure-003-AppServices-Destroy is the workflow that deletes them.
+#
+# Variables: AZURE_RESOURCE_GROUP, API_APP_NAME, WEB_APP_NAME
+# Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+name: Azure-001-Destroy-Deploy-Containers-AppService
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        required: true
+        type: choice
+        options:
+          - Development
+          - Beta
+          - Production
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: appservice-stop-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  stop:
+    name: Stop deployed containers (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      API_APP_NAME: ${{ vars.API_APP_NAME }}
+      WEB_APP_NAME: ${{ vars.WEB_APP_NAME }}
+    steps:
+      - name: Require Azure sign-in settings
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          missing=0
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then
+              echo "Missing $name on the ${{ inputs.environment }} environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Stop both deployed containers
+        run: |
+          {
+            echo "### Stopped containers for ${{ inputs.environment }}"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$AZURE_RESOURCE_GROUP" ] || [ -z "$API_APP_NAME" ] || [ -z "$WEB_APP_NAME" ]; then
+            echo "No App Services are configured for ${{ inputs.environment }}. Nothing to stop."
+            echo "- No App Services are configured for ${{ inputs.environment }}. Nothing to stop." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for app_name in "$API_APP_NAME" "$WEB_APP_NAME"; do
+            if az webapp show --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" --query name -o tsv >/dev/null 2>&1; then
+              az webapp stop --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP"
+              echo "- Stopped \`$app_name\`" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- \`$app_name\` was not found. Nothing to stop." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done

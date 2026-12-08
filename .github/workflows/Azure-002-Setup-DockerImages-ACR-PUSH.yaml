@@ -3,7 +3,7 @@
 #
 # Variables: ACR_NAME, ACR_LOGIN_SERVER
 # Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-name: Azure-001-Setup-DockerImages-ACR-PUSH
+name: Azure-002-Setup-DockerImages-ACR-PUSH
 
 on:
   workflow_dispatch:
