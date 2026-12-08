@@ -72,7 +72,7 @@ jobs:
           show_status=$?
           set -e
           if [ "$show_status" -ne 0 ]; then
-            if ! printf '%s' "$show_output" | grep -q "could not be found"; then
+            if ! printf '%s' "$show_output" | grep -Eqi "ResourceNotFound|was not found|could not be found|could not find"; then
               printf '%s\n' "$show_output"
               exit "$show_status"
             fi

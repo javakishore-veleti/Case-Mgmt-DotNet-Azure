@@ -62,7 +62,7 @@ jobs:
           show_status=$?
           set -e
           if [ "$show_status" -ne 0 ]; then
-            if printf '%s' "$show_output" | grep -q "could not be found"; then
+            if printf '%s' "$show_output" | grep -Eqi "ResourceNotFound|was not found|could not be found|could not find"; then
               echo "Registry $ACR_NAME was not found. Nothing to delete."
               {
                 echo "### Azure Container Registry"
