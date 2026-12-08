@@ -1,0 +1,214 @@
+# Manual only. Creates the Linux App Service plan and the API and Blazor apps for the selected environment.
+# One B1 plan is about 13 USD per month. East US had no B1 quota, so the plan region defaults to West US 2.
+# The shared registry must already exist. Run Azure-003-Setup-ACR first.
+#
+# Names: plan-casemgmt-<environment>, app-casemgmt-api-<environment>, app-casemgmt-web-<environment>
+# Resource group: rg-casemgmt
+# Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+name: Azure-002-Setup-AppServices
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        required: true
+        type: choice
+        options:
+          - Development
+          - Beta
+          - Production
+      location:
+        description: App Service plan region
+        required: true
+        type: choice
+        default: westus2
+        options:
+          - westus2
+          - eastus
+          - eastus2
+          - centralus
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: appservice-setup-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  setup-apps:
+    name: Setup App Services (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT_NAME: ${{ inputs.environment }}
+      APP_LOCATION: ${{ inputs.location }}
+      AZURE_RESOURCE_GROUP: rg-casemgmt
+      ACR_NAME: casemgmtkishore
+    steps:
+      - name: Require Azure sign-in settings
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          missing=0
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then
+              echo "Missing $name on the ${ENVIRONMENT_NAME} environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Create the plan and both App Services
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          env_key="$(printf '%s' "$ENVIRONMENT_NAME" | tr '[:upper:]' '[:lower:]')"
+          plan_name="plan-casemgmt-${env_key}"
+          api_name="app-casemgmt-api-${env_key}"
+          web_name="app-casemgmt-web-${env_key}"
+          login_server="${ACR_NAME}.azurecr.io"
+          api_image="${login_server}/casemgmt-api:${env_key}"
+          web_image="${login_server}/casemgmt-web:${env_key}"
+
+          set +e
+          acr_show="$(az acr show --name "$ACR_NAME" --query id -o tsv 2>&1)"
+          acr_status=$?
+          set -e
+          if [ "$acr_status" -ne 0 ]; then
+            if printf '%s' "$acr_show" | grep -q "could not be found"; then
+              echo "Registry ${ACR_NAME} was not found. Run Azure-003-Setup-ACR first."
+              exit 1
+            fi
+            printf '%s\n' "$acr_show"
+            exit "$acr_status"
+          fi
+          acr_id="$acr_show"
+
+          az group create --name "$AZURE_RESOURCE_GROUP" --location eastus --output none
+
+          if az appservice plan show --name "$plan_name" --resource-group "$AZURE_RESOURCE_GROUP" >/dev/null 2>&1; then
+            plan_location="$(az appservice plan show --name "$plan_name" --resource-group "$AZURE_RESOURCE_GROUP" --query location -o tsv)"
+            echo "Plan ${plan_name} already exists in ${plan_location}."
+          else
+            echo "Creating Linux B1 plan ${plan_name} in ${APP_LOCATION}. One B1 plan is about 13 USD per month."
+            az appservice plan create \
+              --name "$plan_name" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --location "$APP_LOCATION" \
+              --is-linux \
+              --sku B1 \
+              --output none
+            plan_location="$APP_LOCATION"
+          fi
+
+          role_warning=""
+          ensure_app() {
+            local app_name="$1" image="$2"
+            if ! az webapp show --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" >/dev/null 2>&1; then
+              az webapp create \
+                --name "$app_name" \
+                --resource-group "$AZURE_RESOURCE_GROUP" \
+                --plan "$plan_name" \
+                --container-image-name "$image" \
+                --https-only true \
+                --assign-identity "[system]" \
+                --output none
+              echo "Created ${app_name}."
+            else
+              echo "${app_name} already exists."
+              az webapp identity assign --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" --output none
+              az webapp update --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" --set httpsOnly=true --output none
+            fi
+            az webapp config appsettings set \
+              --name "$app_name" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --settings ASPNETCORE_ENVIRONMENT="$ENVIRONMENT_NAME" WEBSITES_PORT=8080 \
+              --output none
+            az webapp config set \
+              --name "$app_name" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --generic-configurations '{"acrUseManagedIdentityCreds": true, "healthCheckPath": "/health"}' \
+              --output none
+            principal_id="$(az webapp identity show --name "$app_name" --resource-group "$AZURE_RESOURCE_GROUP" --query principalId -o tsv)"
+            local output status attempt
+            for attempt in 1 2 3 4 5 6; do
+              set +e
+              output="$(az role assignment create --assignee-object-id "$principal_id" --assignee-principal-type ServicePrincipal --role AcrPull --scope "$acr_id" 2>&1)"
+              status=$?
+              set -e
+              if [ "$status" -eq 0 ] || printf '%s' "$output" | grep -Eqi "already exists|RoleAssignmentExists"; then
+                echo "AcrPull is assigned for ${app_name}."
+                return 0
+              fi
+              if printf '%s' "$output" | grep -Eqi "AuthorizationFailed|does not have authorization"; then
+                role_warning="${role_warning}
+          - Could not assign AcrPull to \`${app_name}\`. An owner can run: \`az role assignment create --assignee-object-id ${principal_id} --assignee-principal-type ServicePrincipal --role AcrPull --scope ${acr_id}\`"
+                printf '%s\n' "$output"
+                return 0
+              fi
+              sleep 10
+            done
+            printf '%s\n' "$output"
+            return "$status"
+          }
+          ensure_app "$api_name" "$api_image"
+          ensure_app "$web_name" "$web_image"
+
+          api_url="https://${api_name}.azurewebsites.net"
+          web_url="https://${web_name}.azurewebsites.net"
+          az webapp config appsettings set \
+            --name "$api_name" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --settings "Cors__AllowedOrigins__0=${web_url}" \
+            --output none
+          az webapp config appsettings set \
+            --name "$web_name" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --settings "Api__BaseUrl=${api_url}" \
+            --output none
+
+          variable_warning=""
+          put_variable() {
+            local name="$1" value="$2"
+            local url="repos/${GITHUB_REPOSITORY}/environments/${ENVIRONMENT_NAME}/variables/${name}"
+            if gh api --method PATCH "$url" -f name="$name" -f value="$value" >/dev/null 2>"${RUNNER_TEMP}/var.err"; then
+              return 0
+            fi
+            if gh api --method POST "repos/${GITHUB_REPOSITORY}/environments/${ENVIRONMENT_NAME}/variables" -f name="$name" -f value="$value" >/dev/null 2>"${RUNNER_TEMP}/var.err"; then
+              return 0
+            fi
+            variable_warning="${variable_warning}
+          - Could not store \`${name}\`. Set it with \`gh variable set ${name} --env ${ENVIRONMENT_NAME} --body ${value}\`"
+            cat "${RUNNER_TEMP}/var.err"
+          }
+          put_variable AZURE_RESOURCE_GROUP "$AZURE_RESOURCE_GROUP"
+          put_variable API_APP_NAME "$api_name"
+          put_variable WEB_APP_NAME "$web_name"
+
+          {
+            echo "### App Services for ${ENVIRONMENT_NAME}"
+            echo ""
+            echo "- Plan \`${plan_name}\` in \`${plan_location}\`. Linux B1 is about 13 USD per month."
+            echo "- API [${api_name}](${api_url}) from \`${api_image}\`"
+            echo "- Web [${web_name}](${web_url}) from \`${web_image}\`"
+            echo "- The container starts after Azure-001-Setup-DockerImages-ACR-PUSH publishes that tag."
+            if [ -n "$role_warning" ]; then
+              echo "$role_warning"
+            fi
+            if [ -n "$variable_warning" ]; then
+              echo "$variable_warning"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

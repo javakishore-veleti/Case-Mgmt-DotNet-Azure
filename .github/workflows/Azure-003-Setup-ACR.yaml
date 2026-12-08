@@ -1,0 +1,156 @@
+# Manual only. Creates the one shared Basic registry if it is missing.
+# The environment dropdown selects the GitHub sign-in. Development, Beta, and Production use this same registry.
+# Basic is about 5 USD per month. Running this workflow creates that billable resource when the registry is absent.
+#
+# Fixed names: resource group rg-casemgmt in East US, registry casemgmtkishore.
+# Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+name: Azure-003-Setup-ACR
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment used to sign in
+        required: true
+        type: choice
+        options:
+          - Development
+          - Beta
+          - Production
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: acr-setup
+  cancel-in-progress: false
+
+jobs:
+  setup-acr:
+    name: Setup registry (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      AZURE_RESOURCE_GROUP: rg-casemgmt
+      ACR_NAME: casemgmtkishore
+      ACR_LOCATION: eastus
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+    steps:
+      - name: Require Azure sign-in settings
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          missing=0
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [ -z "${!name}" ]; then
+              echo "Missing $name on the ${{ inputs.environment }} environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Create the registry when it is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "Basic registry ${ACR_NAME} is about 5 USD per month while it exists."
+          az group create --name "$AZURE_RESOURCE_GROUP" --location "$ACR_LOCATION" --output none
+
+          created=false
+          set +e
+          show_output="$(az acr show --name "$ACR_NAME" --resource-group "$AZURE_RESOURCE_GROUP" --query "{id:id,login:loginServer}" -o json 2>&1)"
+          show_status=$?
+          set -e
+          if [ "$show_status" -ne 0 ]; then
+            if ! printf '%s' "$show_output" | grep -q "could not be found"; then
+              printf '%s\n' "$show_output"
+              exit "$show_status"
+            fi
+            az acr create \
+              --name "$ACR_NAME" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --sku Basic \
+              --location "$ACR_LOCATION" \
+              --admin-enabled false \
+              --output none
+            created=true
+            show_output="$(az acr show --name "$ACR_NAME" --resource-group "$AZURE_RESOURCE_GROUP" --query "{id:id,login:loginServer}" -o json)"
+          fi
+
+          acr_id="$(printf '%s' "$show_output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+          login_server="$(printf '%s' "$show_output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["login"])')"
+
+          role_warning=""
+          assign_role() {
+            local role="$1"
+            local output status
+            set +e
+            output="$(az role assignment create --assignee "$AZURE_CLIENT_ID" --role "$role" --scope "$acr_id" 2>&1)"
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ] || printf '%s' "$output" | grep -Eqi "already exists|RoleAssignmentExists"; then
+              echo "Role ${role} is assigned to the GitHub sign-in."
+              return 0
+            fi
+            role_warning="${role_warning}
+          - Could not assign ${role}. An owner of the registry can run: \`az role assignment create --assignee <client-id> --role ${role} --scope ${acr_id}\`"
+            printf '%s\n' "$output"
+          }
+          assign_role AcrPush
+          assign_role AcrDelete
+
+          variable_warning=""
+          put_variable() {
+            local name="$1" value="$2" env_name="${3:-}" url parent
+            if [ -n "$env_name" ]; then
+              url="repos/${GITHUB_REPOSITORY}/environments/${env_name}/variables/${name}"
+            else
+              url="repos/${GITHUB_REPOSITORY}/actions/variables/${name}"
+            fi
+            parent="${url%/"$name"}"
+            if gh api --method PATCH "$url" -f name="$name" -f value="$value" >/dev/null 2>"${RUNNER_TEMP}/var.err"; then
+              return 0
+            fi
+            if gh api --method POST "$parent" -f name="$name" -f value="$value" >/dev/null 2>"${RUNNER_TEMP}/var.err"; then
+              return 0
+            fi
+            variable_warning="${variable_warning}
+          - Could not store \`${name}\`. Set it with \`gh variable set ${name} --body ${value}\`"
+            if [ -n "$env_name" ]; then
+              variable_warning="${variable_warning} \`--env ${env_name}\`"
+            fi
+            cat "${RUNNER_TEMP}/var.err"
+          }
+          put_variable ACR_NAME "$ACR_NAME"
+          put_variable ACR_LOGIN_SERVER "$login_server"
+          for env_name in Development Beta Production; do
+            put_variable ACR_NAME "$ACR_NAME" "$env_name"
+            put_variable ACR_LOGIN_SERVER "$login_server" "$env_name"
+          done
+
+          {
+            echo "### Container registry"
+            echo ""
+            if [ "$created" = "true" ]; then
+              echo "- Created \`${ACR_NAME}\` (\`${login_server}\`) in \`${AZURE_RESOURCE_GROUP}\`."
+            else
+              echo "- \`${ACR_NAME}\` (\`${login_server}\`) already exists in \`${AZURE_RESOURCE_GROUP}\`."
+            fi
+            echo "- Admin user is disabled. Basic SKU is about 5 USD per month."
+            if [ -n "$role_warning" ]; then
+              echo "$role_warning"
+            fi
+            if [ -n "$variable_warning" ]; then
+              echo "$variable_warning"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
