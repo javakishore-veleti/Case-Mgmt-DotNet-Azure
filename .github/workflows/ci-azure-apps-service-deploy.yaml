@@ -100,15 +100,15 @@ jobs:
             --repository casemgmt-web \
             --out "${RUNNER_TEMP}/casemgmt-web.json" | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -c 'import json,sys; data=json.load(open(sys.argv[1]));
-image=data["newestImage"]
-if not image:
-    raise SystemExit(f"No {sys.argv[2]} image for this environment.")
-print(image)' "${RUNNER_TEMP}/casemgmt-api.json" casemgmt-api > "${RUNNER_TEMP}/api-image.txt"
+          image=data["newestImage"]
+          if not image:
+              raise SystemExit(f"No {sys.argv[2]} image for this environment.")
+          print(image)' "${RUNNER_TEMP}/casemgmt-api.json" casemgmt-api > "${RUNNER_TEMP}/api-image.txt"
           python3 -c 'import json,sys; data=json.load(open(sys.argv[1]));
-image=data["newestImage"]
-if not image:
-    raise SystemExit(f"No {sys.argv[2]} image for this environment.")
-print(image)' "${RUNNER_TEMP}/casemgmt-web.json" casemgmt-web > "${RUNNER_TEMP}/web-image.txt"
+          image=data["newestImage"]
+          if not image:
+              raise SystemExit(f"No {sys.argv[2]} image for this environment.")
+          print(image)' "${RUNNER_TEMP}/casemgmt-web.json" casemgmt-web > "${RUNNER_TEMP}/web-image.txt"
           echo "API_IMAGE=$(cat "${RUNNER_TEMP}/api-image.txt")" >> "$GITHUB_ENV"
           echo "WEB_IMAGE=$(cat "${RUNNER_TEMP}/web-image.txt")" >> "$GITHUB_ENV"
 
