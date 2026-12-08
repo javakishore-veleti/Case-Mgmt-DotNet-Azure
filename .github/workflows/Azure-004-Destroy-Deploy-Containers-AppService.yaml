@@ -3,7 +3,7 @@
 #
 # Variables: AZURE_RESOURCE_GROUP, API_APP_NAME, WEB_APP_NAME
 # Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-name: Azure-001-Destroy-Deploy-Containers-AppService
+name: Azure-004-Destroy-Deploy-Containers-AppService
 
 on:
   workflow_dispatch:

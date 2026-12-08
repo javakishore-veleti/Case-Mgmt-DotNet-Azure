@@ -3,7 +3,7 @@
 #
 # Variables: ACR_NAME
 # Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-name: Azure-004-Destroy-ACR
+name: Azure-001-Destroy-ACR
 
 on:
   workflow_dispatch:

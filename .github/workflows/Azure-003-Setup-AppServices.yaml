@@ -1,6 +1,6 @@
 # Manual only. Creates the Linux App Service plan and the API and Blazor apps for the selected environment.
 # One B1 plan is about 13 USD per month. East US had no B1 quota, so the plan region defaults to West US 2.
-# The shared registry must already exist. Run Azure-004-Setup-ACR first.
+# The shared registry must already exist. Run Azure-001-Setup-ACR first.
 #
 # Names: plan-casemgmt-<environment>, app-casemgmt-api-<environment>, app-casemgmt-web-<environment>
 # Resource group: rg-casemgmt
@@ -89,7 +89,7 @@ jobs:
           set -e
           if [ "$acr_status" -ne 0 ]; then
             if printf '%s' "$acr_show" | grep -q "could not be found"; then
-              echo "Registry ${ACR_NAME} was not found. Run Azure-004-Setup-ACR first."
+              echo "Registry ${ACR_NAME} was not found. Run Azure-001-Setup-ACR first."
               exit 1
             fi
             printf '%s\n' "$acr_show"

@@ -6,7 +6,7 @@
 # GitHub Environment variables: AZURE_RESOURCE_GROUP, API_APP_NAME, WEB_APP_NAME
 # GitHub Environment secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
 # Each App Service is a Linux container app. Its managed identity needs AcrPull on the registry.
-name: Azure-001-Setup-Deploy-Containers-AppService
+name: Azure-004-Setup-Deploy-Containers-AppService
 
 on:
   workflow_dispatch:
