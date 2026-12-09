@@ -115,7 +115,6 @@ To build the images, open **Actions**, choose **Azure-002-Setup-DockerImages-ACR
 | `Azure-002-Setup-DockerImages-ACR-PUSH` | Manual, with an environment dropdown | Builds the Docker images and pushes `casemgmt-api` and `casemgmt-web`. |
 | `Azure-002-Destroy-DockerImages` | Manual, with an environment dropdown | Reads that environment's tags from the registry, newest first, then lists them or deletes the newest image or all of that environment's images. A missing registry is reported and the run still succeeds. |
 | `Azure-003-Setup-AppServices` | Manual, with an environment dropdown | Creates that environment's Linux B1 plan and the API and Blazor App Services. |
-| `Azure-003-Check-AppServices-Status-PerEnv` | Manual, with an environment dropdown | Shows whether the API and Blazor App Services for that environment exist and their state. |
 | `Azure-003-AppServices-Destroy` | Manual, with an environment dropdown | Deletes the API and Blazor App Services named by that environment. An environment with no apps configured is reported and the run still succeeds. |
 | `Azure-004-Setup-Deploy-Containers-AppService` | Manual, with an environment dropdown | Deploys the newest API and Blazor images for that environment. The image names come from the registry. |
 | `Azure-004-Destroy-Deploy-Containers-AppService` | Manual, with an environment dropdown | Stops the API and Blazor apps for that environment. The apps remain. A missing app is reported and the run still succeeds. |
