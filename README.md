@@ -1,6 +1,24 @@
 # Case Management
 
-.NET solution for a case queue. The solution file is at the repository root. Each application is its own project under `src`, so the API and the Blazor UI can be published to separate Azure App Services.
+![Case Management](docs/banner.jpg)
+
+[![CI](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/ci.yaml/badge.svg)](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/ci.yaml)
+[![Setup ACR](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/Azure-001-Setup-ACR.yaml/badge.svg)](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/Azure-001-Setup-ACR.yaml)
+[![Push images](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/Azure-002-Setup-DockerImages-ACR-PUSH.yaml/badge.svg)](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/Azure-002-Setup-DockerImages-ACR-PUSH.yaml)
+[![Setup App Services](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/Azure-003-Setup-AppServices.yaml/badge.svg)](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/Azure-003-Setup-AppServices.yaml)
+[![Deploy containers](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/Azure-004-Setup-Deploy-Containers-AppService.yaml/badge.svg)](https://github.com/javakishore-veleti/Case-Mgmt-DotNet-Azure/actions/workflows/Azure-004-Setup-Deploy-Containers-AppService.yaml)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+
+## What it does
+
+Staff keep a case queue. They open a case, assign an owner, set the status and priority, and add notes on that same case. The home page counts cases by status. The queue lists the newest activity first and can be filtered by status or priority. Opening a case shows the description, the current assignment, and the notes.
+
+The Blazor app is the only screen people use. It calls the API over HTTP. The two apps do not reference each other.
+
+## How it is built
+
+The solution file is at the repository root. Each application is its own project under `src`, so the API and the Blazor UI can be published to separate Azure App Services.
 
 ```text
 CaseMgmt.sln
@@ -10,9 +28,9 @@ src/
   CaseMgmt.Contracts/    Shared request and response types
 ```
 
-`CaseMgmt.Web` calls `CaseMgmt.Api` over HTTP. The two apps do not reference each other. They share `CaseMgmt.Contracts` so a case looks the same on both sides.
+Both apps are .NET 10. The API uses ASP.NET Core and EF Core. The UI is a Blazor Web App with Interactive Server. They share `CaseMgmt.Contracts`, so a case looks the same on both sides. Development stores cases in a SQLite file. Beta and Production use Azure SQL through the `CaseDb` connection string.
 
-Local development uses SQLite. Beta and production use Azure SQL through the `CaseDb` connection string.
+GitHub Actions builds a Linux container for each app, pushes `casemgmt-api` and `casemgmt-web` to Azure Container Registry, and deploys those images to separate App Services. Sign-in uses OpenID Connect. Each app listens on port 8080 and exposes `/health`.
 
 ## Run locally
 
